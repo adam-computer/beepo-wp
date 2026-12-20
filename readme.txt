@@ -4,7 +4,7 @@ Tags: notifications, push notifications, alerts, woocommerce, monitoring
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.2.0
+Stable tag: 0.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -17,6 +17,7 @@ Beepo is a phone app for alerts from the apps and sites you run. This plugin sen
 **Site health**
 
 * PHP fatal errors, with the plugin or theme that caused them (one card per error per hour)
+* Emails WordPress couldn't send, like order confirmations or password resets
 * Automatic updates that failed
 * Updates waiting (once a day, only when something changed)
 
@@ -38,10 +39,17 @@ Beepo is a phone app for alerts from the apps and sites you run. This plugin sen
 
 **WooCommerce**
 
-* Failed payments, refunds, low and out-of-stock products, product reviews
+* Failed payments, refunds, low and out-of-stock products
+* Product reviews, with **Approve** and **Spam** buttons when they wait for approval
+* A daily sales summary at 9 PM: orders, revenue and best seller (optional)
 * New orders (optional, with a minimum total), with a **Mark complete** button
 * Ring mode for restaurants and pickup shops: new orders ring through Focus and repeat every minute until someone presses **Accept**
 * Failed subscription renewals (WooCommerce Subscriptions)
+
+**Bookings**
+
+* New and cancelled bookings from WooCommerce Bookings and Amelia
+* WooCommerce Bookings that need confirming get **Confirm** and **Decline** buttons
 
 **Is the site still up?**
 
@@ -101,6 +109,11 @@ If WP-Cron is turned off on your site, retries wait for a real cron job. Tools â
 3. The delivery log shows every card the site sent to Beepo.
 
 == Changelog ==
+
+= 0.3.0 =
+* A card when WordPress can't send an email.
+* Daily sales summary for WooCommerce (off by default).
+* Bookings from WooCommerce Bookings and Amelia, with Confirm and Decline for bookings that need confirming.
 
 = 0.2.0 =
 * Copies of the site (staging, clones) pause instead of sending into the real site's chat, until you say whether it's a copy or the site moved.

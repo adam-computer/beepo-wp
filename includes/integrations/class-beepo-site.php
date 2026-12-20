@@ -1,6 +1,6 @@
 <?php
 /**
- * Site health: PHP errors and updates.
+ * Site health: PHP errors, failed emails and updates.
  *
  * @package Beepo
  */
@@ -8,7 +8,7 @@
 defined( 'ABSPATH' ) || exit;
 
 /**
- * PHP fatal errors, updates waiting, failed auto-updates and core updates.
+ * PHP fatal errors, failed emails, updates waiting, failed auto-updates and core updates.
  */
 class Beepo_Site extends Beepo_Integration {
 
@@ -56,6 +56,12 @@ class Beepo_Site extends Beepo_Integration {
 				'on'       => true,
 				'priority' => 'low',
 			),
+			'site.email_failed'       => array(
+				'label'    => __( 'Email failed to send', 'beepo' ),
+				'help'     => __( 'WordPress couldn’t send an email, like an order confirmation or a password reset. One card per error per hour.', 'beepo' ),
+				'on'       => true,
+				'priority' => 'normal',
+			),
 			'site.core_updated'       => array(
 				'label'    => __( 'WordPress updated', 'beepo' ),
 				'on'       => false,
@@ -71,6 +77,52 @@ class Beepo_Site extends Beepo_Integration {
 		add_action( 'automatic_updates_complete', array( $this, 'auto_updates' ) );
 		add_action( '_core_updated_successfully', array( $this, 'core_updated' ) );
 		add_action( 'beepo_daily', array( $this, 'updates_waiting' ) );
+		add_action( 'wp_mail_failed', array( $this, 'mail_failed' ) );
+	}
+
+	/**
+	 * An email WordPress couldn't send.
+	 *
+	 * @param WP_Error $error Error from wp_mail().
+	 */
+	public function mail_failed( $error ) {
+		if ( ! is_wp_error( $error ) || ! $this->on( 'site.email_failed' ) ) {
+			return;
+		}
+		$data    = (array) $error->get_error_data();
+		$subject = isset( $data['subject'] ) ? wp_strip_all_tags( (string) $data['subject'] ) : '';
+		$reason  = wp_strip_all_tags( $error->get_error_message() );
+		if ( defined( 'ABSPATH' ) ) {
+			$reason = str_replace( ABSPATH, '', $reason ); // No server folders on the card.
+		}
+		$to    = isset( $data['to'] ) ? array_filter( (array) $data['to'] ) : array();
+		$lines = array();
+		if ( $subject ) {
+			/* translators: %s: email subject */
+			$lines[] = sprintf( __( 'Subject: %s', 'beepo' ), $subject );
+		}
+		if ( $to ) {
+			$lines[] = Beepo_Settings::get( 'customer_details', false )
+				/* translators: %s: email addresses */
+				? sprintf( __( 'To: %s', 'beepo' ), implode( ', ', array_map( 'sanitize_email', $to ) ) )
+				/* translators: %d: number of people */
+				: sprintf( _n( 'To %d person', 'To %d people', count( $to ), 'beepo' ), count( $to ) );
+		}
+		$lines[] = $reason ? $reason : __( 'No reason given.', 'beepo' );
+		$key     = md5( $reason );
+		Beepo_Events::emit(
+			'site.email_failed',
+			array(
+				'title'      => __( 'An email failed to send', 'beepo' ),
+				'message'    => implode( "\n", $lines ),
+				'status'     => 'error',
+				'group'      => 'email-failed',
+				// The same error on every email would be a card per email: one per hour is enough.
+				'dedupe_key' => 'email-failed-' . $key . '-' . gmdate( 'YmdH' ),
+				'url'        => admin_url( 'site-health.php' ),
+				'data'       => array( 'reason' => $reason ),
+			)
+		);
 	}
 
 	/**

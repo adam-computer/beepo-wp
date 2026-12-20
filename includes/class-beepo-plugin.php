@@ -54,7 +54,7 @@ class Beepo_Plugin {
 	public static function integrations() {
 		// Built on first use: a fatal error during plugin loading needs the event list before boot().
 		if ( ! self::$integrations ) {
-			foreach ( array( new Beepo_Site(), new Beepo_Security(), new Beepo_Content(), new Beepo_Forms(), new Beepo_Woo() ) as $integration ) {
+			foreach ( array( new Beepo_Site(), new Beepo_Security(), new Beepo_Content(), new Beepo_Forms(), new Beepo_Woo(), new Beepo_Bookings() ) as $integration ) {
 				self::$integrations[ $integration->id() ] = $integration;
 			}
 		}
@@ -106,7 +106,7 @@ class Beepo_Plugin {
 	 * Removes scheduled jobs. Settings stay until the plugin is deleted.
 	 */
 	public static function deactivate() {
-		foreach ( array( 'beepo_flush', 'beepo_heartbeat', 'beepo_daily' ) as $hook ) {
+		foreach ( array( 'beepo_flush', 'beepo_heartbeat', 'beepo_daily', 'beepo_daily_summary' ) as $hook ) {
 			wp_clear_scheduled_hook( $hook );
 		}
 	}
