@@ -27,13 +27,15 @@ if ( 0 === strpos( $beepo_token, 'beepo_tk_' ) && ( '' === $beepo_site || $beepo
 	);
 }
 
-foreach ( array( 'beepo_settings', 'beepo_token', 'beepo_signing_secret', 'beepo_log', 'beepo_heartbeat', 'beepo_quota_remaining', 'beepo_updates_hash', 'beepo_db_version', 'beepo_site' ) as $beepo_option ) {
+foreach ( array( 'beepo_settings', 'beepo_token', 'beepo_signing_secret', 'beepo_log', 'beepo_heartbeat', 'beepo_quota_remaining', 'beepo_updates_hash', 'beepo_db_version', 'beepo_site', 'beepo_connect_key', 'beepo_connect_key_paused', 'beepo_enroll_error', 'beepo_joined_with_key', 'beepo_mainwp_state', 'beepo_mainwp_updates_hash' ) as $beepo_option ) {
 	delete_option( $beepo_option );
 }
 delete_transient( 'beepo_me' );
 delete_transient( 'beepo_failed_logins' );
 delete_transient( 'beepo_test_result' );
 delete_transient( 'beepo_checkin_test' );
+delete_transient( 'beepo_enroll_wait' );
+delete_transient( 'beepo_mainwp_update_all' );
 delete_option( 'beepo_button_test' );
 delete_option( 'beepo_cron_checked' );
 delete_option( 'beepo_ssl_sent' );

@@ -132,6 +132,8 @@ class Beepo_Settings {
 	 * Forgets the keys on this site only (a copy: the original keeps them).
 	 */
 	public static function forget_keys() {
+		// An agency key on this site would join it again right away.
+		Beepo_Enroll::pause();
 		delete_option( self::TOKEN );
 		delete_option( self::SECRET );
 		delete_option( self::SITE );

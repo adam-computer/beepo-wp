@@ -31,6 +31,7 @@ class Beepo_Admin {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
 		add_action( 'admin_post_beepo_save', array( __CLASS__, 'save' ) );
 		add_action( 'admin_post_beepo_test', array( __CLASS__, 'test' ) );
+		add_action( 'admin_post_beepo_enroll', array( __CLASS__, 'enroll' ) );
 		add_action( 'admin_post_beepo_checkin_test', array( __CLASS__, 'checkin_test' ) );
 		add_action( 'admin_post_beepo_downtime', array( __CLASS__, 'downtime' ) );
 		add_action( 'admin_post_beepo_connect', array( __CLASS__, 'connect' ) );
@@ -192,6 +193,20 @@ class Beepo_Admin {
 		}
 		if ( ! empty( $_POST['beepo_forget_secret'] ) ) {
 			delete_option( Beepo_Settings::SECRET );
+		}
+
+		$key = isset( $_POST['beepo_connect_key'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['beepo_connect_key'] ) ) ) : '';
+		if ( '' !== $key && false === strpos( $key, '•' ) && ! defined( 'BEEPO_CONNECT_KEY' ) ) {
+			if ( 0 !== strpos( $key, 'beepo_wpk_' ) ) {
+				self::back( array( 'beepo_error' => 'key' ) );
+			}
+			Beepo_Enroll::unpause();
+			update_option( Beepo_Enroll::OPTION, $key, false );
+			Beepo_Enroll::run();
+		}
+		if ( ! empty( $_POST['beepo_forget_key'] ) ) {
+			delete_option( Beepo_Enroll::OPTION );
+			delete_option( Beepo_Enroll::ERROR );
 		}
 
 		$checkin = isset( $_POST['checkin_url'] ) ? trim( esc_url_raw( wp_unslash( $_POST['checkin_url'] ) ) ) : '';
@@ -390,7 +405,7 @@ class Beepo_Admin {
 	/**
 	 * The first card: what the site has, so the chat isn't empty.
 	 */
-	private static function welcome() {
+	public static function welcome() {
 		$found = array();
 		foreach ( Beepo_Plugin::integrations() as $integration ) {
 			if ( $integration->is_available() && ! in_array( $integration->id(), array( 'site', 'security', 'content' ), true ) ) {
@@ -412,6 +427,19 @@ class Beepo_Admin {
 			),
 			10
 		);
+	}
+
+	/**
+	 * "Join with the agency key": tries now, also after Disconnect paused the key.
+	 */
+	public static function enroll() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You can’t do that.', 'beepo' ) );
+		}
+		check_admin_referer( 'beepo_enroll' );
+		Beepo_Enroll::unpause();
+		$joined = Beepo_Enroll::run();
+		self::back( $joined ? array( 'beepo_connected' => 1 ) : array() );
 	}
 
 	/**
@@ -696,7 +724,11 @@ class Beepo_Admin {
 			'token'   => __( 'That doesn’t look like a source token. It starts with beepo_tk_.', 'beepo' ),
 			'secret'  => __( 'That doesn’t look like a signing secret. It starts with beepo_sk_.', 'beepo' ),
 			'checkin' => __( 'That doesn’t look like a check-in URL. It looks like https://in.beepo.dev/c/…', 'beepo' ),
+			'key'     => __( 'That doesn’t look like an agency key. It starts with beepo_wpk_.', 'beepo' ),
 		);
+		$agency_key   = Beepo_Enroll::key();
+		$joined_chat  = (string) get_option( Beepo_Enroll::JOINED, '' );
+		$enroll_error = get_option( Beepo_Enroll::ERROR );
 		?>
 		<div class="wrap beepo-settings">
 			<h1><?php esc_html_e( 'Beepo', 'beepo' ); ?></h1>
@@ -710,6 +742,9 @@ class Beepo_Admin {
 			<?php endif; ?>
 			<?php if ( $flags['disconnected'] ) : ?>
 				<div class="notice notice-info is-dismissible"><p><?php esc_html_e( 'Disconnected. The site’s key no longer works in Beepo, and the chat keeps its history. Connect again any time to pick up where you left off.', 'beepo' ); ?></p></div>
+				<?php if ( '' !== $agency_key ) : ?>
+					<div class="notice notice-info"><p><?php esc_html_e( 'The agency key on this site won’t join it again by itself. Press “Join with the agency key” to join again.', 'beepo' ); ?></p></div>
+				<?php endif; ?>
 			<?php endif; ?>
 			<?php
 			$connect_error = $flags['failed'] ? get_transient( 'beepo_connect_error' ) : false;
@@ -734,6 +769,9 @@ class Beepo_Admin {
 						?>
 						<a href="<?php echo esc_url( $chat_url ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Open the chat', 'beepo' ); ?> ↗</a>
 					</p>
+					<?php if ( '' !== $joined_chat ) : ?>
+						<p class="description"><?php esc_html_e( 'Joined with your agency key.', 'beepo' ); ?></p>
+					<?php endif; ?>
 					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="beepo-test">
 						<input type="hidden" name="action" value="beepo_test">
 						<?php wp_nonce_field( 'beepo_test' ); ?>
@@ -850,6 +888,28 @@ class Beepo_Admin {
 			<?php if ( ! $connected && '' === $copy_of ) : ?>
 				<div class="beepo-card beepo-connect">
 					<h2><?php esc_html_e( 'Connect this site', 'beepo' ); ?></h2>
+					<?php if ( '' !== $agency_key ) : ?>
+						<div class="beepo-agency">
+							<?php if ( Beepo_Enroll::paused( $agency_key ) ) : ?>
+								<p><?php esc_html_e( 'This site has an agency key, paused after Disconnect.', 'beepo' ); ?></p>
+							<?php elseif ( is_array( $enroll_error ) ) : ?>
+								<p class="beepo-bad">
+									<?php
+									/* translators: %s: reason */
+									echo esc_html( sprintf( __( 'This site has an agency key, but it couldn’t join: %s', 'beepo' ), $enroll_error['error'] ) );
+									?>
+								</p>
+							<?php else : ?>
+								<p><?php esc_html_e( 'This site has an agency key and joins your Beepo chat by itself within a few minutes.', 'beepo' ); ?></p>
+							<?php endif; ?>
+							<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+								<input type="hidden" name="action" value="beepo_enroll">
+								<?php wp_nonce_field( 'beepo_enroll' ); ?>
+								<?php submit_button( __( 'Join with the agency key', 'beepo' ), 'primary', 'beepo_enroll_go', false ); ?>
+							</form>
+							<p class="description"><?php esc_html_e( 'Or connect it on its own:', 'beepo' ); ?></p>
+						</div>
+					<?php endif; ?>
 					<?php if ( $same_host ) : ?>
 					<p><?php esc_html_e( 'Sign in to Beepo, pick the chat for this site’s cards, and you’re back here. No keys to copy.', 'beepo' ); ?></p>
 					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
@@ -888,6 +948,16 @@ class Beepo_Admin {
 				<details class="beepo-advanced">
 					<summary><?php esc_html_e( 'Advanced: keys by hand and a downtime check-in', 'beepo' ); ?></summary>
 				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row"><label for="beepo_connect_key"><?php esc_html_e( 'Agency key', 'beepo' ); ?></label></th>
+						<td>
+							<input name="beepo_connect_key" id="beepo_connect_key" type="text" class="regular-text code" autocomplete="off" value="<?php echo esc_attr( self::mask( $agency_key ) ); ?>" placeholder="beepo_wpk_…" <?php disabled( defined( 'BEEPO_CONNECT_KEY' ) ); ?>>
+							<p class="description"><?php esc_html_e( 'For agencies with many sites: one key from Beepo (Add a source › A WordPress site › Many client sites) joins every site to the same chat by itself. You can also set it with BEEPO_CONNECT_KEY in wp-config.php.', 'beepo' ); ?></p>
+							<?php if ( $agency_key && ! defined( 'BEEPO_CONNECT_KEY' ) ) : ?>
+								<label><input type="checkbox" name="beepo_forget_key" value="1"> <?php esc_html_e( 'Remove the key', 'beepo' ); ?></label>
+							<?php endif; ?>
+						</td>
+					</tr>
 					<tr>
 						<th scope="row"><label for="beepo_token"><?php esc_html_e( 'Source token', 'beepo' ); ?></label></th>
 						<td>
@@ -1013,6 +1083,9 @@ class Beepo_Admin {
 						<?php endforeach; ?>
 						</tbody>
 					</table>
+					<?php if ( $integration instanceof Beepo_MainWP && $available ) : ?>
+						<p class="description"><?php esc_html_e( 'Want cards from inside each client site too (crashes, failed logins, orders, forms)? Make an agency key in Beepo (Add a source › A WordPress site › Many client sites), then in MainWP › Plugins › Install add Beepo and the key plugin to all sites at once. Each site joins your chat by itself.', 'beepo' ); ?></p>
+					<?php endif; ?>
 					<?php if ( $integration instanceof Beepo_Woo && $available ) : ?>
 						<table class="form-table" role="presentation">
 							<tr>

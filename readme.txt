@@ -4,7 +4,7 @@ Tags: notifications, push notifications, alerts, woocommerce, monitoring
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.3.1
+Stable tag: 0.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -55,6 +55,11 @@ What makes it different from an email or a plain push: cards have buttons that a
 * New and cancelled bookings from WooCommerce Bookings and Amelia
 * WooCommerce Bookings that need confirming get **Confirm** and **Decline** buttons
 
+**Agencies and many client sites**
+
+* One agency key joins every site to the same chat by itself, with no Connect button: set it in wp-config.php, run it as a code snippet from ManageWP or MainWP, or bulk-install the small key plugin next to Beepo from any dashboard
+* On a MainWP Dashboard: client sites going down and coming back (from MainWP's uptime checks), syncs that fail, failed updates, and one card a day with the updates waiting across all sites, with an **Update all plugins** button
+
 **Is the site still up?**
 
 Press **Tell me if this site goes down** and the site checks in with Beepo every 5 minutes. When the check-ins stop, because the site is down or WP-Cron stopped running, Beepo alerts you. **Send a test alert** shows what that looks like.
@@ -69,11 +74,12 @@ Change or cancel any card with the `beepo_card` filter, and add your own buttons
 
 == External services ==
 
-This plugin sends data to Beepo (https://beepo.dev), a service run by the plugin's author, so that it can show alerts on your phone. Nothing is sent until you connect the site on Settings › Beepo.
+This plugin sends data to Beepo (https://beepo.dev), a service run by the plugin's author, so that it can show alerts on your phone. Nothing is sent until you connect the site on Settings › Beepo, or give it an agency key.
 
 * **What is sent:** for each event you switch on, a card with a title, a short message, a link to the related wp-admin page and details such as the order number and total, the form's name, or the error message and file. Customer names and email addresses are only sent when you turn on "Customer details". Form field values are only sent when you turn on "Form fields". Every card includes your site's address.
 * **When:** when one of the events you switched on happens, when you press Send a test card, and when the settings page or Site Health checks the connection (api.beepo.dev/v1/me).
 * **Connecting:** pressing Connect to Beepo sends your site's address, its name and the address to come back to (api.beepo.dev/v1/connect/wordpress/start). Afterwards, or when you enter a pairing code, the site sends the one-time code, its address, name, WordPress version and plugin version to get its keys (api.beepo.dev/v1/connect/wordpress/claim). Pressing Disconnect, or deleting the plugin, sends the site's token so Beepo stops accepting it (api.beepo.dev/v1/connect/wordpress/disconnect).
+* **Agency key:** when the site has an agency key (the BEEPO_CONNECT_KEY constant, the key plugin, or pasted under Advanced), it sends the key, its address, name, WordPress version and plugin version to join the agency's chat and get its keys (api.beepo.dev/v1/connect/wordpress/enroll). Until it has joined, it tries again every few minutes.
 * **Downtime alerts:** pressing Tell me if this site goes down sends the site's token, address and name to make its check-in (api.beepo.dev/v1/connect/wordpress/checkin); Turn off sends the token to delete it. The site then requests its check-in URL every 5 minutes (in.beepo.dev). That request carries no site data.
 * **SSL check:** once a day the site opens an https connection to its own address to read when its certificate runs out. Nothing is sent to Beepo unless it is about to.
 * **Button presses:** when someone presses a button on a card, Beepo calls this site's REST route `/wp-json/beepo/v1/action` with a signed request.
@@ -109,6 +115,14 @@ Buttons need a signing secret, and the site must be reachable on https, because 
 
 The WooCommerce app is great for orders. Beepo adds what it doesn't cover: PHP errors, security events, form entries, comments and site checks, for all your sites in one inbox, with buttons and ring mode.
 
+= I manage many client sites. Do I press Connect on each one? =
+
+No. In Beepo, go to Add a source › A WordPress site › Many client sites and make an agency key. Put it on every site with `define( 'BEEPO_CONNECT_KEY', 'beepo_wpk_…' );` in wp-config.php, a code snippet in ManageWP or MainWP, or by bulk-installing the key plugin next to Beepo. Each site joins the chat by itself, and still gets its own keys, so Disconnect works per site. Revoking the key stops new sites from joining.
+
+= Does it work with MainWP? =
+
+Yes. Install Beepo on your MainWP Dashboard site too: it sends client sites going down and coming back, failed syncs and updates, and a daily list of updates waiting with an Update all plugins button.
+
 = My cards arrive late =
 
 If WP-Cron is turned off on your site, retries wait for a real cron job. Tools › Site Health shows a warning when cards are stuck.
@@ -120,6 +134,10 @@ If WP-Cron is turned off on your site, retries wait for a real cron job. Tools �
 3. The delivery log shows every card the site sent to Beepo.
 
 == Changelog ==
+
+= 0.4.0 =
+* Agency keys: one key joins many sites to one chat, with no Connect button. Set it in wp-config.php, with a dashboard code snippet, or with the key plugin.
+* MainWP: on a MainWP Dashboard, cards for client sites going down and back up, failed syncs, failed updates, and a daily updates-waiting card with an Update all plugins button.
 
 = 0.3.1 =
 * Install with Composer: `composer require beepo/beepo-wp` (Packagist).
