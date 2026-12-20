@@ -3,7 +3,7 @@
  * Plugin Name:       Beepo – Phone alerts for your site
  * Plugin URI:        https://beepo.dev/recipes/wordpress
  * Description:       Get a push on your phone for what matters on your site: PHP errors, security events, form entries, comments, WooCommerce orders and stock. With buttons that act on the site.
- * Version:           0.1.0
+ * Version:           0.2.0
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Author:            Beepo
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'BEEPO_VERSION', '0.1.0' );
+define( 'BEEPO_VERSION', '0.2.0' );
 define( 'BEEPO_FILE', __FILE__ );
 define( 'BEEPO_DIR', plugin_dir_path( __FILE__ ) );
 
@@ -45,6 +45,16 @@ register_deactivation_hook( __FILE__, array( 'Beepo_Plugin', 'deactivate' ) );
 Beepo_Site::watch_fatal_errors();
 
 add_action( 'plugins_loaded', array( 'Beepo_Plugin', 'boot' ) );
+
+// Orders are read with wc_get_order() and the order hooks, so WooCommerce's order tables (HPOS) work.
+add_action(
+	'before_woocommerce_init',
+	function () {
+		if ( class_exists( '\\Automattic\\WooCommerce\\Utilities\\FeaturesUtil' ) ) {
+			\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'custom_order_tables', __FILE__, true );
+		}
+	}
+);
 
 /**
  * Sends a card to your Beepo chat from your own code.

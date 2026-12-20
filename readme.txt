@@ -4,7 +4,7 @@ Tags: notifications, push notifications, alerts, woocommerce, monitoring
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.1.0
+Stable tag: 0.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -59,9 +59,9 @@ Change or cancel any card with the `beepo_card` filter, and add your own buttons
 
 This plugin sends data to Beepo (https://beepo.dev), a service run by the plugin's author, so that it can show alerts on your phone. Nothing is sent until you connect the site on Settings â€º Beepo.
 
-* **What is sent:** for each event you switch on, a card with a title, a short message, a link to the related wp-admin page and details such as the order number and total, the form's name, or the error message and file. Customer names and email addresses are only sent when you turn on "Customer details". Form field values are sent unless you turn off "Form fields". Every card includes your site's address.
+* **What is sent:** for each event you switch on, a card with a title, a short message, a link to the related wp-admin page and details such as the order number and total, the form's name, or the error message and file. Customer names and email addresses are only sent when you turn on "Customer details". Form field values are only sent when you turn on "Form fields". Every card includes your site's address.
 * **When:** when one of the events you switched on happens, when you press Send a test card, and when the settings page or Site Health checks the connection (api.beepo.dev/v1/me).
-* **Connecting:** pressing Connect to Beepo sends your site's address, its name and the address to come back to (api.beepo.dev/v1/connect/wordpress/start). Afterwards, or when you enter a pairing code, the site sends the one-time code, its address, name, WordPress version and plugin version to get its keys (api.beepo.dev/v1/connect/wordpress/claim).
+* **Connecting:** pressing Connect to Beepo sends your site's address, its name and the address to come back to (api.beepo.dev/v1/connect/wordpress/start). Afterwards, or when you enter a pairing code, the site sends the one-time code, its address, name, WordPress version and plugin version to get its keys (api.beepo.dev/v1/connect/wordpress/claim). Pressing Disconnect, or deleting the plugin, sends the site's token so Beepo stops accepting it (api.beepo.dev/v1/connect/wordpress/disconnect).
 * **Check-in pings:** if you paste a check-in URL, the site requests that URL every 5 minutes. The request carries no site data.
 * **Button presses:** when someone presses a button on a card, Beepo calls this site's REST route `/wp-json/beepo/v1/action` with a signed request.
 
@@ -101,6 +101,13 @@ If WP-Cron is turned off on your site, retries wait for a real cron job. Tools â
 3. The delivery log shows every card the site sent to Beepo.
 
 == Changelog ==
+
+= 0.2.0 =
+* Copies of the site (staging, clones) pause instead of sending into the real site's chat, until you say whether it's a copy or the site moved.
+* Disconnect, and deleting the plugin, turn the site's key off in Beepo too. Connecting again picks up the same chat and its history.
+* When wp-admin is on a different address than the site, the settings page offers a pairing code instead of Connect.
+* Form field values are off by default; turn on "Form fields" to include them.
+* Declares support for WooCommerce's order tables (HPOS).
 
 = 0.1.0 =
 * First version.
