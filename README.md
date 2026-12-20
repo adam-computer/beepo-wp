@@ -6,6 +6,8 @@ Get a push on your phone when something on your WordPress site needs you: a new 
 
 [Download the latest release](https://github.com/adam-computer/beepo-wp/releases/latest) · [Guide](https://docs.beepo.dev/guides/wordpress) · [beepo.dev/integrations/wordpress](https://beepo.dev/integrations/wordpress)
 
+![The site sends a card to your phone, and a tap on Mark complete completes the order on the site](.github/use-case.png)
+
 > The plugin is waiting for review on WordPress.org. Until it's listed, install it from the zip on the [releases page](https://github.com/adam-computer/beepo-wp/releases/latest).
 
 ## Install
