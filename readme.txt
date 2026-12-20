@@ -2,7 +2,7 @@
 Contributors: getbeepo
 Tags: notifications, push notifications, alerts, woocommerce, monitoring
 Requires at least: 6.5
-Tested up to: 6.9
+Tested up to: 7.2
 Requires PHP: 7.4
 Stable tag: 0.1.0
 License: GPLv2 or later
@@ -92,6 +92,12 @@ The WooCommerce app is great for orders. Beepo adds what it doesn't cover: PHP e
 = My cards arrive late =
 
 If WP-Cron is turned off on your site, retries wait for a real cron job. Tools › Site Health shows a warning when cards are stuck.
+
+== Screenshots ==
+
+1. Connect the site with a source token and signing secret from the Beepo app, and add an optional check-in URL.
+2. Pick what to send and how loud each alert is.
+3. The delivery log shows every card the site sent to Beepo.
 
 == Changelog ==
 
