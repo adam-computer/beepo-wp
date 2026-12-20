@@ -22,3 +22,7 @@
 .beepo-settings .beepo-disconnect .button-link { color: #b32d2e; }
 .beepo-settings .beepo-steps li { margin-bottom: 14px; line-height: 2; }
 .beepo-settings .beepo-steps .button { margin-left: 6px; }
+.beepo-settings .nav-tab-wrapper { margin-bottom: 16px; }
+.beepo-settings .beepo-elsewhere { margin: 16px 0; color: #50575e; }
+.beepo-settings .beepo-elsewhere summary { cursor: pointer; }
+.beepo-settings .beepo-elsewhere ul { margin: 8px 0 0 18px; list-style: disc; }

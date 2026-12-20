@@ -210,14 +210,21 @@ class Beepo_Admin {
 			delete_option( Beepo_Enroll::ERROR );
 		}
 
-		$checkin = isset( $_POST['checkin_url'] ) ? trim( esc_url_raw( wp_unslash( $_POST['checkin_url'] ) ) ) : '';
-		if ( '' !== $checkin && ! Beepo_Heartbeat::valid_url( $checkin ) ) {
-			self::back( array( 'beepo_error' => 'checkin' ) );
+		$tab = isset( $_POST['beepo_tab'] ) ? sanitize_key( wp_unslash( $_POST['beepo_tab'] ) ) : 'connection';
+		$tab = in_array( $tab, array( 'connection', 'cards', 'mainwp' ), true ) ? $tab : 'connection';
+
+		// Each tab saves only what it shows; the rest keeps its saved value.
+		$checkin = (string) Beepo_Settings::get( 'checkin_url', '' );
+		if ( 'connection' === $tab ) {
+			$checkin = isset( $_POST['checkin_url'] ) ? trim( esc_url_raw( wp_unslash( $_POST['checkin_url'] ) ) ) : '';
+			if ( '' !== $checkin && ! Beepo_Heartbeat::valid_url( $checkin ) ) {
+				self::back( array( 'beepo_error' => 'checkin', 'tab' => $tab ) );
+			}
 		}
 
-		$events = array();
+		$events = (array) Beepo_Settings::get( 'events', array() );
 		$posted = isset( $_POST['events'] ) && is_array( $_POST['events'] ) ? map_deep( wp_unslash( $_POST['events'] ), 'sanitize_text_field' ) : array();
-		foreach ( Beepo_Plugin::integrations() as $integration ) {
+		foreach ( self::tab_integrations( $tab ) as $integration ) {
 			foreach ( array_keys( $integration->events() ) as $event_id ) {
 				$row                 = isset( $posted[ $event_id ] ) && is_array( $posted[ $event_id ] ) ? $posted[ $event_id ] : array();
 				$priority            = isset( $row['priority'] ) && in_array( $row['priority'], array( 'low', 'normal', 'high' ), true ) ? $row['priority'] : 'normal';
@@ -228,23 +235,27 @@ class Beepo_Admin {
 			}
 		}
 
-		Beepo_Settings::update(
-			array(
-				'events'           => $events,
-				'checkin_url'      => $checkin,
-				// Pasting another URL under Advanced makes it a check-in of your own.
-				'checkin_auto'     => Beepo_Settings::get( 'checkin_auto' ) && Beepo_Settings::get( 'checkin_url' ) === $checkin,
-				'customer_details' => ! empty( $_POST['customer_details'] ),
-				'form_fields'      => ! empty( $_POST['form_fields'] ),
-				'order_min_total'  => isset( $_POST['order_min_total'] ) ? max( 0, (float) sanitize_text_field( wp_unslash( $_POST['order_min_total'] ) ) ) : 0,
-				'order_ring'       => ! empty( $_POST['order_ring'] ),
-				'action_user'      => isset( $_POST['action_user'] ) ? absint( $_POST['action_user'] ) : 0,
-			)
+		$values = array(
+			'events'       => $events,
+			'checkin_url'  => $checkin,
+			// Pasting another URL under Advanced makes it a check-in of your own.
+			'checkin_auto' => Beepo_Settings::get( 'checkin_auto' ) && Beepo_Settings::get( 'checkin_url' ) === $checkin,
 		);
-		if ( $checkin ) {
+		if ( 'cards' === $tab ) {
+			$values['customer_details'] = ! empty( $_POST['customer_details'] );
+			$values['form_fields']      = ! empty( $_POST['form_fields'] );
+			$values['action_user']      = isset( $_POST['action_user'] ) ? absint( $_POST['action_user'] ) : 0;
+			// Only shown with WooCommerce.
+			if ( isset( $_POST['order_min_total'] ) ) {
+				$values['order_min_total'] = max( 0, (float) sanitize_text_field( wp_unslash( $_POST['order_min_total'] ) ) );
+				$values['order_ring']      = ! empty( $_POST['order_ring'] );
+			}
+		}
+		Beepo_Settings::update( $values );
+		if ( 'connection' === $tab && $checkin ) {
 			Beepo_Heartbeat::ping();
 		}
-		self::back( array( 'beepo_saved' => 1 ) );
+		self::back( array( 'beepo_saved' => 1, 'tab' => $tab ) );
 	}
 
 	/**
@@ -709,6 +720,104 @@ class Beepo_Admin {
 	}
 
 	/**
+	 * Integrations a tab shows: Cards has this site's own (only those it can use), Client sites has
+	 * MainWP's (Beepo for MainWP on a MainWP Dashboard).
+	 *
+	 * @param string $tab Tab.
+	 * @return Beepo_Integration[]
+	 */
+	private static function tab_integrations( $tab ) {
+		$out = array();
+		foreach ( Beepo_Plugin::integrations() as $integration ) {
+			$mainwp = 'mainwp' === $integration->id();
+			if ( ( 'mainwp' === $tab ) === $mainwp && $integration->is_available() ) {
+				$out[] = $integration;
+			}
+		}
+		return 'cards' === $tab || 'mainwp' === $tab ? $out : array();
+	}
+
+	/**
+	 * Tabs: Connection, Client sites (MainWP Dashboards only, before Cards), Cards, Delivery log.
+	 *
+	 * @return array<string, string>
+	 */
+	private static function tabs() {
+		$tabs = array( 'connection' => __( 'Connection', 'beepo' ) );
+		if ( self::tab_integrations( 'mainwp' ) ) {
+			$tabs['mainwp'] = __( 'Client sites', 'beepo' );
+		}
+		$tabs['cards'] = __( 'Cards', 'beepo' );
+		$tabs['log']   = __( 'Delivery log', 'beepo' );
+		return $tabs;
+	}
+
+	/**
+	 * The event table of one integration.
+	 *
+	 * @param Beepo_Integration $integration Integration.
+	 * @param array             $settings    Settings.
+	 */
+	private static function integration_events( $integration, array $settings ) {
+		?>
+		<h3><?php echo esc_html( $integration->label() ); ?></h3>
+		<?php if ( $integration instanceof Beepo_Forms ) : ?>
+			<p class="description">
+				<?php
+				/* translators: %s: plugin names */
+				printf( esc_html__( 'Found: %s.', 'beepo' ), esc_html( implode( ', ', $integration->active_plugins() ) ) );
+				?>
+			</p>
+		<?php endif; ?>
+		<table class="widefat striped beepo-events" role="presentation">
+			<tbody>
+			<?php foreach ( $integration->events() as $event_id => $def ) : ?>
+				<?php $setting = Beepo_Settings::event( $event_id ); ?>
+				<tr>
+					<td class="beepo-check">
+						<label>
+							<input type="checkbox" name="events[<?php echo esc_attr( $event_id ); ?>][on]" value="1" <?php checked( $setting['on'] ); ?>>
+							<strong><?php echo esc_html( $def['label'] ); ?></strong>
+						</label>
+						<?php if ( ! empty( $def['help'] ) ) : ?>
+							<br><span class="description"><?php echo esc_html( $def['help'] ); ?></span>
+						<?php endif; ?>
+					</td>
+					<td class="beepo-priority">
+						<select name="events[<?php echo esc_attr( $event_id ); ?>][priority]" aria-label="<?php esc_attr_e( 'Priority', 'beepo' ); ?>">
+							<option value="high" <?php selected( $setting['priority'], 'high' ); ?>><?php esc_html_e( 'High', 'beepo' ); ?></option>
+							<option value="normal" <?php selected( $setting['priority'], 'normal' ); ?>><?php esc_html_e( 'Normal', 'beepo' ); ?></option>
+							<option value="low" <?php selected( $setting['priority'], 'low' ); ?>><?php esc_html_e( 'Low (silent)', 'beepo' ); ?></option>
+						</select>
+					</td>
+				</tr>
+			<?php endforeach; ?>
+			</tbody>
+		</table>
+		<?php if ( '' !== $integration->settings_note() ) : ?>
+			<p class="description"><?php echo esc_html( $integration->settings_note() ); ?></p>
+		<?php endif; ?>
+		<?php if ( $integration instanceof Beepo_Woo ) : ?>
+			<table class="form-table" role="presentation">
+				<tr>
+					<th scope="row"><label for="order_min_total"><?php esc_html_e( 'Only orders from', 'beepo' ); ?></label></th>
+					<td>
+						<input name="order_min_total" id="order_min_total" type="number" min="0" step="0.01" class="small-text" value="<?php echo esc_attr( (string) $settings['order_min_total'] ); ?>">
+						<span class="description"><?php esc_html_e( '0 sends every order.', 'beepo' ); ?></span>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Ring for new orders', 'beepo' ); ?></th>
+					<td>
+						<label><input type="checkbox" name="order_ring" value="1" <?php checked( $settings['order_ring'] ); ?>> <?php esc_html_e( 'Ring through Focus and repeat every minute (up to 5 times) until someone opens the chat or taps Accept. For restaurants and pickup shops.', 'beepo' ); ?></label>
+					</td>
+				</tr>
+			</table>
+		<?php endif; ?>
+		<?php
+	}
+
+	/**
 	 * The page.
 	 */
 	public static function render() {
@@ -751,6 +860,10 @@ class Beepo_Admin {
 			'checkin' => __( 'That doesn’t look like a check-in URL. It looks like https://in.beepo.dev/c/…', 'beepo' ),
 			'key'     => __( 'That doesn’t look like an agency key. It starts with beepo_wpk_.', 'beepo' ),
 		);
+		$tabs = self::tabs();
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- which tab to show.
+		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'connection';
+		$tab = isset( $tabs[ $tab ] ) ? $tab : 'connection';
 		$agency_key   = Beepo_Enroll::key();
 		$joined_chat  = (string) get_option( Beepo_Enroll::JOINED, '' );
 		$enroll_error = get_option( Beepo_Enroll::ERROR );
@@ -784,6 +897,13 @@ class Beepo_Admin {
 				<div class="notice notice-info"><p><?php esc_html_e( 'This is a MainWP Dashboard. Client site cards (a site down or back up, failed syncs and updates, updates waiting) now come from the free Beepo for MainWP add-on. Install it next to Beepo to keep getting them.', 'beepo' ); ?> <a href="https://beepo.dev/recipes/mainwp" target="_blank" rel="noopener"><?php esc_html_e( 'Get Beepo for MainWP', 'beepo' ); ?></a></p></div>
 			<?php endif; ?>
 
+			<nav class="nav-tab-wrapper wp-clearfix" aria-label="<?php esc_attr_e( 'Beepo settings', 'beepo' ); ?>">
+				<?php foreach ( $tabs as $tab_id => $tab_label ) : ?>
+					<a href="<?php echo esc_url( self::page_url( array( 'tab' => $tab_id ) ) ); ?>" class="nav-tab <?php echo $tab === $tab_id ? 'nav-tab-active' : ''; ?>" <?php echo $tab === $tab_id ? 'aria-current="page"' : ''; ?>><?php echo esc_html( $tab_label ); ?></a>
+				<?php endforeach; ?>
+			</nav>
+
+			<?php if ( 'connection' === $tab ) : ?>
 			<?php if ( $connected ) : ?>
 				<div class="beepo-card">
 					<h2><?php esc_html_e( 'Connected to Beepo', 'beepo' ); ?></h2>
@@ -993,6 +1113,7 @@ class Beepo_Admin {
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 				<input type="hidden" name="action" value="beepo_save">
 				<?php wp_nonce_field( 'beepo_save' ); ?>
+				<input type="hidden" name="beepo_tab" value="connection">
 
 				<details class="beepo-advanced">
 					<summary><?php esc_html_e( 'Advanced: keys by hand and a downtime check-in', 'beepo' ); ?></summary>
@@ -1088,71 +1209,41 @@ class Beepo_Admin {
 					</tr>
 				</table>
 				</details>
-
+				<?php submit_button( __( 'Save settings', 'beepo' ) ); ?>
+			</form>
+			<?php elseif ( 'cards' === $tab ) : ?>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+				<input type="hidden" name="action" value="beepo_save">
+				<?php wp_nonce_field( 'beepo_save' ); ?>
+				<input type="hidden" name="beepo_tab" value="cards">
 				<h2><?php esc_html_e( 'What to send', 'beepo' ); ?></h2>
 				<p><?php esc_html_e( 'High rings through Focus and silent mode. Normal is a regular push. Low lands in the chat without a sound.', 'beepo' ); ?></p>
-				<?php foreach ( Beepo_Plugin::integrations() as $integration ) : ?>
-					<?php
-					$available = $integration->is_available();
-					$events    = $integration->events();
-					?>
-					<h3><?php echo esc_html( $integration->label() ); ?></h3>
-					<?php if ( ! $available ) : ?>
-						<p class="description"><?php echo esc_html( $integration->unavailable_note() ); ?></p>
-					<?php elseif ( $integration instanceof Beepo_Forms ) : ?>
-						<p class="description">
-							<?php
-							/* translators: %s: plugin names */
-							printf( esc_html__( 'Found: %s.', 'beepo' ), esc_html( implode( ', ', $integration->active_plugins() ) ) );
-							?>
-						</p>
-					<?php endif; ?>
-					<table class="widefat striped beepo-events" role="presentation">
-						<tbody>
-						<?php foreach ( $events as $event_id => $def ) : ?>
-							<?php $setting = Beepo_Settings::event( $event_id ); ?>
-							<tr class="<?php echo $available ? '' : 'beepo-off'; ?>">
-								<td class="beepo-check">
-									<label>
-										<input type="checkbox" name="events[<?php echo esc_attr( $event_id ); ?>][on]" value="1" <?php checked( $setting['on'] ); ?> <?php disabled( ! $available ); ?>>
-										<strong><?php echo esc_html( $def['label'] ); ?></strong>
-									</label>
-									<?php if ( ! empty( $def['help'] ) ) : ?>
-										<br><span class="description"><?php echo esc_html( $def['help'] ); ?></span>
-									<?php endif; ?>
-								</td>
-								<td class="beepo-priority">
-									<select name="events[<?php echo esc_attr( $event_id ); ?>][priority]" aria-label="<?php esc_attr_e( 'Priority', 'beepo' ); ?>" <?php disabled( ! $available ); ?>>
-										<option value="high" <?php selected( $setting['priority'], 'high' ); ?>><?php esc_html_e( 'High', 'beepo' ); ?></option>
-										<option value="normal" <?php selected( $setting['priority'], 'normal' ); ?>><?php esc_html_e( 'Normal', 'beepo' ); ?></option>
-										<option value="low" <?php selected( $setting['priority'], 'low' ); ?>><?php esc_html_e( 'Low (silent)', 'beepo' ); ?></option>
-									</select>
-								</td>
-							</tr>
-						<?php endforeach; ?>
-						</tbody>
-					</table>
-					<?php if ( $available && '' !== $integration->settings_note() ) : ?>
-						<p class="description"><?php echo esc_html( $integration->settings_note() ); ?></p>
-					<?php endif; ?>
-					<?php if ( $integration instanceof Beepo_Woo && $available ) : ?>
-						<table class="form-table" role="presentation">
-							<tr>
-								<th scope="row"><label for="order_min_total"><?php esc_html_e( 'Only orders from', 'beepo' ); ?></label></th>
-								<td>
-									<input name="order_min_total" id="order_min_total" type="number" min="0" step="0.01" class="small-text" value="<?php echo esc_attr( (string) $settings['order_min_total'] ); ?>">
-									<span class="description"><?php esc_html_e( '0 sends every order.', 'beepo' ); ?></span>
-								</td>
-							</tr>
-							<tr>
-								<th scope="row"><?php esc_html_e( 'Ring for new orders', 'beepo' ); ?></th>
-								<td>
-									<label><input type="checkbox" name="order_ring" value="1" <?php checked( $settings['order_ring'] ); ?>> <?php esc_html_e( 'Ring through Focus and repeat every minute (up to 5 times) until someone opens the chat or taps Accept. For restaurants and pickup shops.', 'beepo' ); ?></label>
-								</td>
-							</tr>
-						</table>
-					<?php endif; ?>
+				<?php foreach ( self::tab_integrations( 'cards' ) as $integration ) : ?>
+					<?php self::integration_events( $integration, $settings ); ?>
 				<?php endforeach; ?>
+				<?php
+				$elsewhere = array();
+				foreach ( Beepo_Plugin::integrations() as $integration ) {
+					if ( 'mainwp' !== $integration->id() && ! $integration->is_available() ) {
+						$elsewhere[] = $integration;
+					}
+				}
+				?>
+				<?php if ( $elsewhere ) : ?>
+					<details class="beepo-elsewhere">
+						<summary>
+							<?php
+							/* translators: %s: list like "Forms, WooCommerce, Bookings" */
+							printf( esc_html__( 'Also works with %s. Install one and its cards show up here.', 'beepo' ), esc_html( implode( ', ', array_map( static function ( $i ) { return $i->label(); }, $elsewhere ) ) ) );
+							?>
+						</summary>
+						<ul>
+							<?php foreach ( $elsewhere as $integration ) : ?>
+								<li><strong><?php echo esc_html( $integration->label() ); ?></strong>: <?php echo esc_html( implode( ', ', wp_list_pluck( $integration->events(), 'label' ) ) ); ?>. <?php echo esc_html( $integration->unavailable_note() ); ?></li>
+							<?php endforeach; ?>
+						</ul>
+					</details>
+				<?php endif; ?>
 
 				<h2><?php esc_html_e( 'Privacy and buttons', 'beepo' ); ?></h2>
 				<table class="form-table" role="presentation">
@@ -1186,12 +1277,18 @@ class Beepo_Admin {
 
 				<?php submit_button( __( 'Save settings', 'beepo' ) ); ?>
 			</form>
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" id="beepo-checkin-test-form">
-				<input type="hidden" name="action" value="beepo_checkin_test">
-				<?php wp_nonce_field( 'beepo_checkin_test', '_wpnonce', true, true ); ?>
+			<?php elseif ( 'mainwp' === $tab ) : ?>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+				<input type="hidden" name="action" value="beepo_save">
+				<?php wp_nonce_field( 'beepo_save' ); ?>
+				<input type="hidden" name="beepo_tab" value="mainwp">
+				<p><?php esc_html_e( 'Cards about the client sites this dashboard manages. A client site moved to its own chat in Beepo gets its cards there.', 'beepo' ); ?></p>
+				<?php foreach ( self::tab_integrations( 'mainwp' ) as $integration ) : ?>
+					<?php self::integration_events( $integration, $settings ); ?>
+				<?php endforeach; ?>
+				<?php submit_button( __( 'Save settings', 'beepo' ) ); ?>
 			</form>
-
-
+			<?php else : ?>
 			<h2><?php esc_html_e( 'Delivery log', 'beepo' ); ?></h2>
 			<p class="description">
 				<?php
@@ -1233,6 +1330,12 @@ class Beepo_Admin {
 					</tbody>
 				</table>
 			<?php endif; ?>
+			<?php endif; ?>
+
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" id="beepo-checkin-test-form">
+				<input type="hidden" name="action" value="beepo_checkin_test">
+				<?php wp_nonce_field( 'beepo_checkin_test', '_wpnonce', true, true ); ?>
+			</form>
 		</div>
 		<?php
 	}
