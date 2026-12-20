@@ -33,6 +33,7 @@ foreach ( array( 'beepo_settings', 'beepo_token', 'beepo_signing_secret', 'beepo
 delete_transient( 'beepo_me' );
 delete_transient( 'beepo_failed_logins' );
 delete_transient( 'beepo_test_result' );
+delete_transient( 'beepo_checkin_test' );
 delete_option( 'beepo_button_test' );
 delete_option( 'beepo_connect_state' );
 delete_transient( 'beepo_connect_error' );
