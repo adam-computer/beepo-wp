@@ -16,6 +16,7 @@ class Beepo_Settings {
 	const OPTION = 'beepo_settings';
 	const TOKEN  = 'beepo_token';
 	const SECRET = 'beepo_signing_secret';
+	const SITE   = 'beepo_site';
 
 	/**
 	 * Settings with defaults filled in.
@@ -30,7 +31,7 @@ class Beepo_Settings {
 				'events'           => array(),
 				'checkin_url'      => '',
 				'customer_details' => false,
-				'form_fields'      => true,
+				'form_fields'      => false,
 				'order_min_total'  => 0,
 				'order_ring'       => false,
 				'action_user'      => 0,
@@ -90,6 +91,52 @@ class Beepo_Settings {
 	 */
 	public static function connected() {
 		return '' !== self::token();
+	}
+
+	/**
+	 * Remembers the address the keys belong to, so a copy of the site (staging, a clone) can tell.
+	 */
+	public static function remember_site() {
+		update_option( self::SITE, home_url(), false );
+	}
+
+	/**
+	 * A site address without scheme or trailing slash: moving from http to https is still the same site.
+	 *
+	 * @param string $url Address.
+	 * @return string
+	 */
+	public static function site_key( $url ) {
+		$parts = wp_parse_url( (string) $url );
+		$host  = strtolower( (string) ( $parts['host'] ?? '' ) );
+		$port  = isset( $parts['port'] ) ? ':' . (int) $parts['port'] : '';
+		return preg_replace( '/^www\./', '', $host ) . $port . untrailingslashit( (string) ( $parts['path'] ?? '' ) );
+	}
+
+	/**
+	 * When this looks like a copy of the site the keys were made for (staging, a clone, a move), the
+	 * address they were made for. Nothing is sent from a copy until someone says what it is.
+	 *
+	 * @return string Original address, or '' when this is the site.
+	 */
+	public static function copy_of() {
+		if ( ! self::connected() ) {
+			return '';
+		}
+		$saved = (string) get_option( self::SITE, '' );
+		return '' !== $saved && self::site_key( $saved ) !== self::site_key( home_url() ) ? $saved : '';
+	}
+
+	/**
+	 * Forgets the keys on this site only (a copy: the original keeps them).
+	 */
+	public static function forget_keys() {
+		delete_option( self::TOKEN );
+		delete_option( self::SECRET );
+		delete_option( self::SITE );
+		delete_transient( 'beepo_me' );
+		delete_transient( 'beepo_test_result' );
+		delete_option( 'beepo_button_test' );
 	}
 
 	/**

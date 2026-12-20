@@ -9,7 +9,25 @@ defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
 
 global $wpdb;
 
-foreach ( array( 'beepo_settings', 'beepo_token', 'beepo_signing_secret', 'beepo_log', 'beepo_heartbeat', 'beepo_quota_remaining', 'beepo_updates_hash', 'beepo_db_version' ) as $beepo_option ) {
+// The token stops working in Beepo too, unless this is a copy of the site (the original keeps it).
+$beepo_token = (string) get_option( 'beepo_token', '' );
+$beepo_site  = (string) get_option( 'beepo_site', '' );
+$beepo_key   = static function ( $url ) {
+	$parts = wp_parse_url( (string) $url );
+	return preg_replace( '/^www\./', '', strtolower( (string) ( $parts['host'] ?? '' ) ) ) . untrailingslashit( (string) ( $parts['path'] ?? '' ) );
+};
+if ( 0 === strpos( $beepo_token, 'beepo_tk_' ) && ( '' === $beepo_site || $beepo_key( $beepo_site ) === $beepo_key( home_url() ) ) ) {
+	$beepo_api = defined( 'BEEPO_API_URL' ) ? (string) BEEPO_API_URL : 'https://api.beepo.dev';
+	wp_remote_post(
+		untrailingslashit( $beepo_api ) . '/v1/connect/wordpress/disconnect',
+		array(
+			'timeout' => 5,
+			'headers' => array( 'Authorization' => 'Bearer ' . $beepo_token ),
+		)
+	);
+}
+
+foreach ( array( 'beepo_settings', 'beepo_token', 'beepo_signing_secret', 'beepo_log', 'beepo_heartbeat', 'beepo_quota_remaining', 'beepo_updates_hash', 'beepo_db_version', 'beepo_site' ) as $beepo_option ) {
 	delete_option( $beepo_option );
 }
 delete_transient( 'beepo_me' );

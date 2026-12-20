@@ -253,7 +253,7 @@ class Beepo_Forms extends Beepo_Integration {
 	 * @param string $entry_key Stable entry id for dedupe, if the plugin has one.
 	 */
 	public function send( $plugin, $form, array $fields, $url, $group, $entry_key = '' ) {
-		$card = self::card( $plugin, $form, $fields, (bool) Beepo_Settings::get( 'form_fields', true ) );
+		$card = self::card( $plugin, $form, $fields, (bool) Beepo_Settings::get( 'form_fields', false ) );
 		$card['url']   = $url;
 		$card['group'] = $group;
 		if ( $entry_key ) {
