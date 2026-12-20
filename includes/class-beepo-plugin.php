@@ -38,7 +38,8 @@ class Beepo_Plugin {
 		if ( is_admin() ) {
 			Beepo_Admin::init();
 		}
-		self::ensure_cron();
+		// Checking schedules builds their translated labels, so wait for init.
+		add_action( 'init', array( __CLASS__, 'ensure_cron' ) );
 	}
 
 	/**
