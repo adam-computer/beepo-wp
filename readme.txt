@@ -1,0 +1,99 @@
+=== Beepo – Phone alerts for your site ===
+Contributors: getbeepo
+Tags: notifications, push notifications, alerts, woocommerce, monitoring
+Requires at least: 6.5
+Tested up to: 6.9
+Requires PHP: 7.4
+Stable tag: 0.1.0
+License: GPLv2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
+
+Phone alerts for PHP errors, security events, form entries, comments and WooCommerce, with buttons that act on your site.
+
+== Description ==
+
+Beepo is a phone app for alerts from the apps and sites you run. This plugin sends your WordPress site's important moments to a Beepo chat, so you see them as cards on your phone instead of digging through email.
+
+**Site health**
+
+* PHP fatal errors, with the plugin or theme that caused them (one card per error per hour)
+* Automatic updates that failed
+* Updates waiting (once a day, only when something changed)
+
+**Security**
+
+* A new administrator, or a user made administrator
+* Bursts of failed logins, as one card
+* Plugins activated or deleted
+
+**Forms**
+
+* Entries from Contact Form 7, WPForms, Gravity Forms, Elementor Pro, Fluent Forms and Ninja Forms, with a Copy email button
+
+**Comments and users**
+
+* Comments waiting for approval, with **Approve** and **Spam** buttons
+* Posts submitted for review, with a **Publish** button
+* New user signups
+
+**WooCommerce**
+
+* Failed payments, refunds, low and out-of-stock products, product reviews
+* New orders (optional, with a minimum total), with a **Mark complete** button
+* Ring mode for restaurants and pickup shops: new orders ring through Focus and repeat every minute until someone presses **Accept**
+* Failed subscription renewals (WooCommerce Subscriptions)
+
+**Is the site still up?**
+
+Paste a Beepo check-in URL and the site pings it every 5 minutes. When the pings stop, because the site is down or WP-Cron stopped running, Beepo alerts you.
+
+**For developers**
+
+Send your own cards from a theme or plugin:
+
+`beepo_send( array( 'title' => 'Import finished', 'message' => '1,204 products updated', 'priority' => 'low' ) );`
+
+Change or cancel any card with the `beepo_card` filter, and add your own buttons with the `beepo_action_handlers` filter.
+
+== External services ==
+
+This plugin sends data to Beepo (https://beepo.dev), a service run by the plugin's author, so that it can show alerts on your phone. Nothing is sent until you save a source token on Settings › Beepo.
+
+* **What is sent:** for each event you switch on, a card with a title, a short message, a link to the related wp-admin page and details such as the order number and total, the form's name, or the error message and file. Customer names and email addresses are only sent when you turn on "Customer details". Form field values are sent unless you turn off "Form fields". Every card includes your site's address.
+* **When:** when one of the events you switched on happens, when you press Send a test card, and when the settings page or Site Health checks the connection (api.beepo.dev/v1/me).
+* **Check-in pings:** if you paste a check-in URL, the site requests that URL every 5 minutes. The request carries no site data.
+* **Button presses:** when someone presses a button on a card, Beepo calls this site's REST route `/wp-json/beepo/v1/action` with a signed request.
+
+Beepo's terms: https://beepo.dev/terms
+Beepo's privacy policy: https://beepo.dev/privacy
+
+== Installation ==
+
+1. Install the Beepo app on your phone and sign in.
+2. In Beepo, press + › Add a source › My own code, and name it after your site.
+3. Install and activate this plugin, then open Settings › Beepo.
+4. Paste the source token. Paste the signing secret too if you want buttons.
+5. Tick the events you want and press Save. Then press Send a test card.
+
+== Frequently Asked Questions ==
+
+= Does it slow down my site? =
+
+No. Cards are sent after the page has gone to the visitor, and retried in the background if Beepo can't be reached.
+
+= Why are the buttons missing? =
+
+Buttons need a signing secret, and the site must be reachable on https, because Beepo calls the site when a button is pressed. Sites on localhost or a .local or .test address get links only.
+
+= WooCommerce already has an app. Why use this? =
+
+The WooCommerce app is great for orders. Beepo adds what it doesn't cover: PHP errors, security events, form entries, comments and site checks, for all your sites in one inbox, with buttons and ring mode.
+
+= My cards arrive late =
+
+If WP-Cron is turned off on your site, retries wait for a real cron job. Tools › Site Health shows a warning when cards are stuck.
+
+== Changelog ==
+
+= 0.1.0 =
+* First version.
