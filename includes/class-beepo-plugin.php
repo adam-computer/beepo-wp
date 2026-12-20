@@ -35,6 +35,7 @@ class Beepo_Plugin {
 		Beepo_Actions::init();
 		Beepo_Heartbeat::init();
 		Beepo_Enroll::init();
+		Beepo_Dashboard::init();
 		Beepo_Site_Health::init();
 		if ( is_admin() ) {
 			Beepo_Admin::init();
@@ -127,7 +128,7 @@ class Beepo_Plugin {
 	 * Removes scheduled jobs. Settings stay until the plugin is deleted.
 	 */
 	public static function deactivate() {
-		foreach ( array( 'beepo_flush', 'beepo_heartbeat', 'beepo_daily', 'beepo_daily_summary', 'beepo_enroll' ) as $hook ) {
+		foreach ( array( 'beepo_flush', 'beepo_heartbeat', 'beepo_daily', 'beepo_daily_summary', 'beepo_enroll', 'beepo_dashboard_report' ) as $hook ) {
 			wp_clear_scheduled_hook( $hook );
 		}
 	}

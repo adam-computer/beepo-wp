@@ -32,6 +32,7 @@ class Beepo_Admin {
 		add_action( 'admin_post_beepo_save', array( __CLASS__, 'save' ) );
 		add_action( 'admin_post_beepo_test', array( __CLASS__, 'test' ) );
 		add_action( 'admin_post_beepo_enroll', array( __CLASS__, 'enroll' ) );
+		add_action( 'admin_post_beepo_join_key', array( __CLASS__, 'join_key' ) );
 		add_action( 'admin_post_beepo_checkin_test', array( __CLASS__, 'checkin_test' ) );
 		add_action( 'admin_post_beepo_downtime', array( __CLASS__, 'downtime' ) );
 		add_action( 'admin_post_beepo_connect', array( __CLASS__, 'connect' ) );
@@ -384,6 +385,7 @@ class Beepo_Admin {
 						'name'      => wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
 						'wordpress' => get_bloginfo( 'version' ),
 						'plugin'    => BEEPO_VERSION,
+						'dashboard' => Beepo_Dashboard::info(),
 					)
 				),
 			)
@@ -438,6 +440,29 @@ class Beepo_Admin {
 		}
 		check_admin_referer( 'beepo_enroll' );
 		Beepo_Enroll::unpause();
+		$joined = Beepo_Enroll::run();
+		self::back( $joined ? array( 'beepo_connected' => 1 ) : array() );
+	}
+
+	/**
+	 * "Connecting many client sites?": saves the agency key typed under Connect and joins right away.
+	 */
+	public static function join_key() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You can’t do that.', 'beepo' ) );
+		}
+		check_admin_referer( 'beepo_join_key' );
+		$key = isset( $_POST['beepo_join_key'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['beepo_join_key'] ) ) ) : '';
+		if ( defined( 'BEEPO_CONNECT_KEY' ) ) {
+			$key = '';
+		}
+		if ( 0 !== strpos( $key, 'beepo_wpk_' ) ) {
+			self::back( array( 'beepo_error' => 'key' ) );
+		}
+		update_option( Beepo_Enroll::OPTION, $key, false );
+		delete_option( Beepo_Enroll::ERROR );
+		Beepo_Enroll::unpause();
+		delete_transient( Beepo_Enroll::WAIT );
 		$joined = Beepo_Enroll::run();
 		self::back( $joined ? array( 'beepo_connected' => 1 ) : array() );
 	}
@@ -891,6 +916,9 @@ class Beepo_Admin {
 			<?php if ( ! $connected && '' === $copy_of ) : ?>
 				<div class="beepo-card beepo-connect">
 					<h2><?php esc_html_e( 'Connect this site', 'beepo' ); ?></h2>
+					<?php if ( null !== Beepo_Dashboard::info() ) : ?>
+						<p class="beepo-dashboard-hint"><strong><?php esc_html_e( 'This is a MainWP Dashboard.', 'beepo' ); ?></strong> <?php esc_html_e( 'Press Connect to Beepo and pick the chat your client sites use, so their downtime and updates land in one place. Then put the agency key on your client sites from MainWP › Plugins.', 'beepo' ); ?></p>
+					<?php endif; ?>
 					<?php if ( '' !== $agency_key ) : ?>
 						<div class="beepo-agency">
 							<?php if ( Beepo_Enroll::paused( $agency_key ) ) : ?>
@@ -941,6 +969,24 @@ class Beepo_Admin {
 						<?php submit_button( __( 'Pair', 'beepo' ), 'secondary', 'beepo_pair_go', false ); ?>
 						<span class="description"><?php esc_html_e( 'For when Beepo is open on another device: in the app, Add a source › A WordPress site › Get a pairing code.', 'beepo' ); ?></span>
 					</form>
+					<?php if ( '' === $agency_key ) : ?>
+						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="beepo-pair beepo-join-key">
+							<input type="hidden" name="action" value="beepo_join_key">
+							<?php wp_nonce_field( 'beepo_join_key' ); ?>
+							<label for="beepo_join_key"><strong><?php esc_html_e( 'Connecting many client sites?', 'beepo' ); ?></strong></label>
+							<input name="beepo_join_key" id="beepo_join_key" type="text" class="code regular-text" autocomplete="off" placeholder="beepo_wpk_…" maxlength="80">
+							<?php submit_button( __( 'Join', 'beepo' ), 'secondary', 'beepo_join_key_go', false ); ?>
+							<span class="description">
+								<?php
+								printf(
+									/* translators: %s: link to the agency key guide */
+									esc_html__( 'Paste the agency key from Beepo (Add a source › A WordPress site › Many client sites). For many sites at once, use the key plugin or a wp-config line instead: %s', 'beepo' ),
+									'<a href="https://docs.beepo.dev/guides/wordpress#many-client-sites-agency-keys" target="_blank" rel="noopener">' . esc_html__( 'how', 'beepo' ) . ' ↗</a>'
+								);
+								?>
+							</span>
+						</form>
+					<?php endif; ?>
 				</div>
 			<?php endif; ?>
 

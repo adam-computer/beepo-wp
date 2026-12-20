@@ -110,6 +110,7 @@ class Beepo_Enroll {
 						'name'      => wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
 						'wordpress' => get_bloginfo( 'version' ),
 						'plugin'    => BEEPO_VERSION,
+						'dashboard' => Beepo_Dashboard::info(),
 					)
 				),
 			)

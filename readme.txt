@@ -4,7 +4,7 @@ Tags: notifications, push notifications, alerts, woocommerce, monitoring
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.4.1
+Stable tag: 0.4.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -134,6 +134,10 @@ If WP-Cron is turned off on your site, retries wait for a real cron job. Tools �
 3. The delivery log shows every card the site sent to Beepo.
 
 == Changelog ==
+
+= 0.4.2 =
+* Agency key under Connect: "Connecting many client sites?" takes the key and joins right away, no need to open Advanced.
+* On a MainWP Dashboard, Settings › Beepo says to connect it to the chat your client sites use, and the dashboard tells Beepo how many client sites it has, so Beepo can show how many joined.
 
 = 0.4.1 =
 * The MainWP cards moved to their own add-on, Beepo for MainWP, which also adds a Beepo page under MainWP › Add-ons. Add-ons can add integrations with the `beepo_integrations` filter.
