@@ -15,6 +15,7 @@ foreach ( array( 'beepo_settings', 'beepo_token', 'beepo_signing_secret', 'beepo
 delete_transient( 'beepo_me' );
 delete_transient( 'beepo_failed_logins' );
 delete_transient( 'beepo_test_result' );
+delete_option( 'beepo_button_test' );
 delete_metadata( 'user', 0, 'beepo_notice_dismissed', '', true );
 foreach ( array( 'beepo_flush', 'beepo_heartbeat', 'beepo_daily' ) as $beepo_hook ) {
 	wp_clear_scheduled_hook( $beepo_hook );

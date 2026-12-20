@@ -174,6 +174,7 @@ class Beepo_Admin {
 			'title'   => sprintf( __( 'Test from %s', 'beepo' ), wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ) ),
 			'message' => __( 'The WordPress plugin is connected. Cards for the events you ticked will arrive here.', 'beepo' ),
 			'status'  => 'success',
+			'actions' => Beepo_Events::buttons( array( Beepo_Events::button( 'beepo.test', __( 'Tap to test buttons', 'beepo' ), array( 'sent' => time() ), 'primary' ) ) ),
 			'url'     => self::page_url(),
 			'data'    => array(
 				'site'      => home_url( '/' ),
@@ -181,6 +182,11 @@ class Beepo_Admin {
 				'plugin'    => BEEPO_VERSION,
 			),
 		);
+		if ( $card['actions'] ) {
+			$card['message'] = __( 'The WordPress plugin is connected. Tap the button to check that buttons reach the site.', 'beepo' );
+		} else {
+			unset( $card['actions'] );
+		}
 		$result = Beepo_Client::send( Beepo_Queue::clean( $card ), 10 );
 		Beepo_Log::add( 'beepo.test', $card['title'], $result['ok'] ? 'sent' : 'failed', $result['code'], $result['error'] );
 		set_transient(
@@ -190,6 +196,7 @@ class Beepo_Admin {
 				'time'  => time(),
 				'title' => $card['title'],
 				'error' => $result['error'] ? $result['error'] : ( $result['code'] ? 'HTTP ' . $result['code'] : '' ),
+				'button' => ! empty( $card['actions'] ),
 			),
 			DAY_IN_SECONDS
 		);
@@ -303,6 +310,32 @@ class Beepo_Admin {
 								);
 								?>
 							</p>
+							<?php
+							$tap = get_option( 'beepo_button_test' );
+							$tap = is_array( $tap ) && (int) $tap['time'] >= (int) $test['time'] ? $tap : null;
+							?>
+							<?php if ( $tap ) : ?>
+								<p class="beepo-ok">
+									<?php
+									printf(
+										/* translators: 1: person, 2: time ago */
+										esc_html__( '✓ Buttons work: %1$s tapped the test button %2$s ago.', 'beepo' ),
+										esc_html( $tap['who'] ? $tap['who'] : __( 'someone', 'beepo' ) ),
+										esc_html( human_time_diff( (int) $tap['time'] ) )
+									);
+									?>
+								</p>
+							<?php elseif ( ! empty( $test['button'] ) ) : ?>
+								<p>
+									<?php esc_html_e( 'Now tap “Tap to test buttons” on the card.', 'beepo' ); ?>
+									<a href="<?php echo esc_url( self::page_url() ); ?>"><?php esc_html_e( 'Refresh to see if it arrived', 'beepo' ); ?></a>
+								</p>
+							<?php elseif ( '' !== $secret ) : ?>
+								<p class="description"><?php esc_html_e( 'This card has no button: buttons need the site on a public https address.', 'beepo' ); ?></p>
+							<?php else : ?>
+								<p class="description"><?php esc_html_e( 'Add the signing secret below to get buttons, then send another test card to try one.', 'beepo' ); ?></p>
+							<?php endif; ?>
+							<?php if ( ! $tap ) : ?>
 							<p class="description">
 								<?php
 								printf(
@@ -313,6 +346,7 @@ class Beepo_Admin {
 								);
 								?>
 							</p>
+							<?php endif; ?>
 						<?php else : ?>
 							<p class="beepo-bad">
 								<?php
