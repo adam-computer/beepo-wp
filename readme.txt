@@ -57,10 +57,11 @@ Change or cancel any card with the `beepo_card` filter, and add your own buttons
 
 == External services ==
 
-This plugin sends data to Beepo (https://beepo.dev), a service run by the plugin's author, so that it can show alerts on your phone. Nothing is sent until you save a source token on Settings › Beepo.
+This plugin sends data to Beepo (https://beepo.dev), a service run by the plugin's author, so that it can show alerts on your phone. Nothing is sent until you connect the site on Settings › Beepo.
 
 * **What is sent:** for each event you switch on, a card with a title, a short message, a link to the related wp-admin page and details such as the order number and total, the form's name, or the error message and file. Customer names and email addresses are only sent when you turn on "Customer details". Form field values are sent unless you turn off "Form fields". Every card includes your site's address.
 * **When:** when one of the events you switched on happens, when you press Send a test card, and when the settings page or Site Health checks the connection (api.beepo.dev/v1/me).
+* **Connecting:** pressing Connect to Beepo sends your site's address, its name and the address to come back to (api.beepo.dev/v1/connect/wordpress/start). Afterwards, or when you enter a pairing code, the site sends the one-time code, its address, name, WordPress version and plugin version to get its keys (api.beepo.dev/v1/connect/wordpress/claim).
 * **Check-in pings:** if you paste a check-in URL, the site requests that URL every 5 minutes. The request carries no site data.
 * **Button presses:** when someone presses a button on a card, Beepo calls this site's REST route `/wp-json/beepo/v1/action` with a signed request.
 
@@ -69,11 +70,11 @@ Beepo's privacy policy: https://beepo.dev/privacy
 
 == Installation ==
 
-1. Install the Beepo app on your phone and sign in.
-2. In Beepo, press + › Add a source › My own code, and name it after your site.
-3. Install and activate this plugin, then open Settings › Beepo.
-4. Paste the source token. Paste the signing secret too if you want buttons.
-5. Tick the events you want and press Save. Then press Send a test card.
+1. Install and activate this plugin, then open Settings › Beepo.
+2. Press Connect to Beepo. Sign in (or make a free account), pick the chat for this site's cards, and you're back in WordPress. No keys to copy.
+3. Tick the events you want and press Save. Then press Send a test card to my phone, and tap its button to check that buttons reach the site.
+
+Beepo open on another device? In the Beepo app, go to Add a source › A WordPress site › Get a pairing code, and type the code under "Have a pairing code?".
 
 == Frequently Asked Questions ==
 

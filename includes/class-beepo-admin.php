@@ -31,6 +31,10 @@ class Beepo_Admin {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
 		add_action( 'admin_post_beepo_save', array( __CLASS__, 'save' ) );
 		add_action( 'admin_post_beepo_test', array( __CLASS__, 'test' ) );
+		add_action( 'admin_post_beepo_connect', array( __CLASS__, 'connect' ) );
+		add_action( 'admin_post_beepo_connected', array( __CLASS__, 'connected' ) );
+		add_action( 'admin_post_beepo_pair', array( __CLASS__, 'pair' ) );
+		add_action( 'admin_post_beepo_disconnect', array( __CLASS__, 'disconnect' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'connect_notice' ) );
 		add_action( 'wp_ajax_beepo_dismiss', array( __CLASS__, 'dismiss' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( BEEPO_FILE ), array( __CLASS__, 'links' ) );
@@ -74,7 +78,7 @@ class Beepo_Admin {
 		}
 		printf(
 			'<div class="notice notice-info is-dismissible beepo-connect-notice"><p>%s <a href="%s">%s</a></p></div>',
-			esc_html__( 'Beepo is installed. Paste your source token to start getting alerts on your phone.', 'beepo' ),
+			esc_html__( 'Beepo is installed. Connect it to start getting alerts on your phone.', 'beepo' ),
 			esc_url( self::page_url() ),
 			esc_html__( 'Connect Beepo', 'beepo' )
 		);
@@ -204,6 +208,171 @@ class Beepo_Admin {
 	}
 
 	/**
+	 * "Connect to Beepo": asks Beepo for a connect link and sends the browser there. Beepo sends it back
+	 * to connected() with a one-time code.
+	 */
+	public static function connect() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You can’t do that.', 'beepo' ) );
+		}
+		check_admin_referer( 'beepo_connect' );
+		$state = wp_generate_password( 40, false );
+		update_option(
+			'beepo_connect_state',
+			array(
+				'state' => $state,
+				'time'  => time(),
+			),
+			false
+		);
+		$response = wp_remote_post(
+			Beepo_Settings::api_url() . '/v1/connect/wordpress/start',
+			array(
+				'timeout' => 10,
+				'headers' => array( 'content-type' => 'application/json' ),
+				'body'    => wp_json_encode(
+					array(
+						'site'       => home_url(),
+						'name'       => wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
+						'return_url' => admin_url( 'admin-post.php?action=beepo_connected' ),
+						'state'      => $state,
+					)
+				),
+			)
+		);
+		$body = is_wp_error( $response ) ? null : json_decode( wp_remote_retrieve_body( $response ), true );
+		$url  = is_array( $body ) && isset( $body['url'] ) ? (string) $body['url'] : '';
+		if ( 0 !== strpos( $url, 'https://' ) ) {
+			self::connect_failed( is_wp_error( $response ) ? $response->get_error_message() : ( is_array( $body ) && isset( $body['error'] ) ? (string) $body['error'] : __( 'Beepo didn’t answer.', 'beepo' ) ) );
+		}
+		// phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- Beepo's own connect page.
+		wp_redirect( $url );
+		exit;
+	}
+
+	/**
+	 * Back from Beepo with a one-time code: checks it is the connect this site started, then claims the keys.
+	 */
+	public static function connected() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You can’t do that.', 'beepo' ) );
+		}
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- the state started by connect() is the check.
+		$state = isset( $_GET['state'] ) ? sanitize_text_field( wp_unslash( $_GET['state'] ) ) : '';
+		$code  = isset( $_GET['beepo_code'] ) ? sanitize_text_field( wp_unslash( $_GET['beepo_code'] ) ) : '';
+		// phpcs:enable
+		$saved = get_option( 'beepo_connect_state' );
+		delete_option( 'beepo_connect_state' );
+		if ( ! is_array( $saved ) || '' === $state || ! hash_equals( (string) $saved['state'], $state ) || time() - (int) $saved['time'] > HOUR_IN_SECONDS ) {
+			self::connect_failed( __( 'This connect link is old or wasn’t started here. Press Connect to Beepo again.', 'beepo' ) );
+		}
+		self::claim( $code );
+	}
+
+	/**
+	 * "Have a pairing code?": the code from the Beepo app.
+	 */
+	public static function pair() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You can’t do that.', 'beepo' ) );
+		}
+		check_admin_referer( 'beepo_pair' );
+		$code = isset( $_POST['beepo_pair_code'] ) ? sanitize_text_field( wp_unslash( $_POST['beepo_pair_code'] ) ) : '';
+		if ( '' === trim( $code ) ) {
+			self::connect_failed( __( 'Type the pairing code from the Beepo app.', 'beepo' ) );
+		}
+		self::claim( $code );
+	}
+
+	/**
+	 * Trades a code for the token and signing secret, saves them, and sends a welcome card.
+	 *
+	 * @param string $code One-time code.
+	 */
+	private static function claim( $code ) {
+		$response = wp_remote_post(
+			Beepo_Settings::api_url() . '/v1/connect/wordpress/claim',
+			array(
+				'timeout' => 10,
+				'headers' => array( 'content-type' => 'application/json' ),
+				'body'    => wp_json_encode(
+					array(
+						'code'      => $code,
+						'site'      => home_url(),
+						'name'      => wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
+						'wordpress' => get_bloginfo( 'version' ),
+						'plugin'    => BEEPO_VERSION,
+					)
+				),
+			)
+		);
+		$body = is_wp_error( $response ) ? null : json_decode( wp_remote_retrieve_body( $response ), true );
+		if ( ! is_array( $body ) || empty( $body['token'] ) || empty( $body['signing_secret'] ) ) {
+			self::connect_failed( is_wp_error( $response ) ? $response->get_error_message() : ( is_array( $body ) && isset( $body['error'] ) ? (string) $body['error'] : __( 'Beepo didn’t answer.', 'beepo' ) ) );
+		}
+		update_option( Beepo_Settings::TOKEN, (string) $body['token'], false );
+		update_option( Beepo_Settings::SECRET, (string) $body['signing_secret'], false );
+		delete_transient( 'beepo_me' );
+		delete_transient( 'beepo_test_result' );
+		delete_option( 'beepo_button_test' );
+		self::welcome();
+		self::back( array( 'beepo_connected' => 1 ) );
+	}
+
+	/**
+	 * The first card: what the site has, so the chat isn't empty.
+	 */
+	private static function welcome() {
+		$found = array();
+		foreach ( Beepo_Plugin::integrations() as $integration ) {
+			if ( $integration->is_available() && ! in_array( $integration->id(), array( 'site', 'security', 'content' ), true ) ) {
+				$found[] = $integration->label();
+			}
+		}
+		$name = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+		Beepo_Client::send(
+			Beepo_Queue::clean(
+				array(
+					'event'   => 'beepo.connected',
+					/* translators: %s: site name */
+					'title'   => sprintf( __( '%s is connected', 'beepo' ), $name ),
+					/* translators: 1: WordPress version, 2: what was found */
+					'message' => sprintf( __( 'WordPress %1$s%2$s. You’ll hear about crashes, new admins, failed logins and comments. Pick what to send in Settings › Beepo.', 'beepo' ), get_bloginfo( 'version' ), $found ? ' · ' . implode( ', ', $found ) : '' ),
+					'status'  => 'success',
+					'url'     => self::page_url(),
+				)
+			),
+			10
+		);
+	}
+
+	/**
+	 * Forgets the keys. The source stays in Beepo until it is deleted there.
+	 */
+	public static function disconnect() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You can’t do that.', 'beepo' ) );
+		}
+		check_admin_referer( 'beepo_disconnect' );
+		delete_option( Beepo_Settings::TOKEN );
+		delete_option( Beepo_Settings::SECRET );
+		delete_transient( 'beepo_me' );
+		delete_transient( 'beepo_test_result' );
+		delete_option( 'beepo_button_test' );
+		self::back( array( 'beepo_disconnected' => 1 ) );
+	}
+
+	/**
+	 * Back to the page with the reason connecting failed.
+	 *
+	 * @param string $why Reason.
+	 */
+	private static function connect_failed( $why ) {
+		set_transient( 'beepo_connect_error', $why, 5 * MINUTE_IN_SECONDS );
+		self::back( array( 'beepo_connect_failed' => 1 ) );
+	}
+
+	/**
 	 * Redirects back to the page.
 	 *
 	 * @param array $args Query args.
@@ -244,6 +413,9 @@ class Beepo_Admin {
 			'saved' => isset( $_GET['beepo_saved'] ),
 			'test'  => isset( $_GET['beepo_test'] ) ? sanitize_key( $_GET['beepo_test'] ) : '',
 			'error' => isset( $_GET['beepo_error'] ) ? sanitize_key( $_GET['beepo_error'] ) : '',
+			'connected'    => isset( $_GET['beepo_connected'] ),
+			'disconnected' => isset( $_GET['beepo_disconnected'] ),
+			'failed'       => isset( $_GET['beepo_connect_failed'] ),
 		);
 		// phpcs:enable
 		if ( $flags['saved'] ) {
@@ -266,6 +438,18 @@ class Beepo_Admin {
 
 			<?php if ( $flags['saved'] ) : ?>
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Settings saved.', 'beepo' ); ?></p></div>
+			<?php endif; ?>
+			<?php if ( $flags['connected'] ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Connected. A welcome card is on its way to your phone.', 'beepo' ); ?></p></div>
+			<?php endif; ?>
+			<?php if ( $flags['disconnected'] ) : ?>
+				<div class="notice notice-info is-dismissible"><p><?php esc_html_e( 'Disconnected. The site sends nothing until you connect again. To remove it from Beepo too, delete the source there.', 'beepo' ); ?></p></div>
+			<?php endif; ?>
+			<?php
+			$connect_error = $flags['failed'] ? get_transient( 'beepo_connect_error' ) : false;
+			if ( $connect_error ) :
+				?>
+				<div class="notice notice-error"><p><?php echo esc_html( sprintf( /* translators: %s: reason */ __( 'Couldn’t connect: %s', 'beepo' ), $connect_error ) ); ?></p></div>
 			<?php endif; ?>
 			<?php if ( isset( $errors[ $flags['error'] ] ) ) : ?>
 				<div class="notice notice-error"><p><?php echo esc_html( $errors[ $flags['error'] ] ); ?></p></div>
@@ -359,6 +543,41 @@ class Beepo_Admin {
 							</p>
 						<?php endif; ?>
 					<?php endif; ?>
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="beepo-disconnect">
+						<input type="hidden" name="action" value="beepo_disconnect">
+						<?php wp_nonce_field( 'beepo_disconnect' ); ?>
+						<button type="submit" class="button-link"><?php esc_html_e( 'Disconnect', 'beepo' ); ?></button>
+					</form>
+				</div>
+			<?php endif; ?>
+
+			<?php if ( ! $connected ) : ?>
+				<div class="beepo-card beepo-connect">
+					<h2><?php esc_html_e( 'Connect this site', 'beepo' ); ?></h2>
+					<p><?php esc_html_e( 'Sign in to Beepo, pick the chat for this site’s cards, and you’re back here. No keys to copy.', 'beepo' ); ?></p>
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+						<input type="hidden" name="action" value="beepo_connect">
+						<?php wp_nonce_field( 'beepo_connect' ); ?>
+						<?php submit_button( __( 'Connect to Beepo', 'beepo' ), 'primary hero', 'beepo_connect_go', false ); ?>
+					</form>
+					<p class="description">
+						<?php
+						printf(
+							/* translators: 1: App Store link, 2: web app link */
+							esc_html__( 'No account yet? You can make one on the next page, free for 5,000 events a month. Cards arrive in the Beepo app: %1$s, or %2$s.', 'beepo' ),
+							'<a href="' . esc_url( self::APP_STORE ) . '" target="_blank" rel="noopener">' . esc_html__( 'download it for iPhone', 'beepo' ) . ' ↗</a>',
+							'<a href="' . esc_url( self::APP_URL ) . '" target="_blank" rel="noopener">' . esc_html__( 'use it in your browser', 'beepo' ) . ' ↗</a>'
+						);
+						?>
+					</p>
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="beepo-pair">
+						<input type="hidden" name="action" value="beepo_pair">
+						<?php wp_nonce_field( 'beepo_pair' ); ?>
+						<label for="beepo_pair_code"><strong><?php esc_html_e( 'Have a pairing code?', 'beepo' ); ?></strong></label>
+						<input name="beepo_pair_code" id="beepo_pair_code" type="text" class="code" autocomplete="off" placeholder="K7Q4-M2XD" maxlength="20">
+						<?php submit_button( __( 'Pair', 'beepo' ), 'secondary', 'beepo_pair_go', false ); ?>
+						<span class="description"><?php esc_html_e( 'For when Beepo is open on another device: in the app, Add a source › A WordPress site › Get a pairing code.', 'beepo' ); ?></span>
+					</form>
 				</div>
 			<?php endif; ?>
 
@@ -366,37 +585,8 @@ class Beepo_Admin {
 				<input type="hidden" name="action" value="beepo_save">
 				<?php wp_nonce_field( 'beepo_save' ); ?>
 
-				<?php if ( $connected ) : ?>
-					<h2><?php esc_html_e( 'Keys', 'beepo' ); ?></h2>
-				<?php else : ?>
-					<h2><?php esc_html_e( 'Connect in 3 steps', 'beepo' ); ?></h2>
-					<ol class="beepo-steps">
-						<li>
-							<strong><?php esc_html_e( 'Get Beepo on your phone.', 'beepo' ); ?></strong>
-							<a href="<?php echo esc_url( self::APP_STORE ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Download for iPhone', 'beepo' ); ?> ↗</a>
-							·
-							<a href="<?php echo esc_url( self::APP_URL ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Or use it in your browser', 'beepo' ); ?> ↗</a>
-							<br><span class="description"><?php esc_html_e( 'Free for 5,000 events a month. On Android, use the browser for now.', 'beepo' ); ?></span>
-						</li>
-						<li>
-							<strong><?php esc_html_e( 'Add this site in Beepo.', 'beepo' ); ?></strong>
-							<a class="button" href="<?php echo esc_url( self::APP_URL . '/new?start=script' ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Open Beepo: Add a source', 'beepo' ); ?> ↗</a>
-							<br><span class="description">
-								<?php
-								printf(
-									/* translators: %s: site name */
-									esc_html__( 'Name it “%s” and copy the token it shows. It starts with beepo_tk_.', 'beepo' ),
-									esc_html( wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ) )
-								);
-								?>
-							</span>
-						</li>
-						<li>
-							<strong><?php esc_html_e( 'Paste the token below and save.', 'beepo' ); ?></strong>
-							<?php esc_html_e( 'Then send a test card to check it reaches your phone.', 'beepo' ); ?>
-						</li>
-					</ol>
-				<?php endif; ?>
+				<details class="beepo-advanced">
+					<summary><?php esc_html_e( 'Advanced: keys by hand and a downtime check-in', 'beepo' ); ?></summary>
 				<table class="form-table" role="presentation">
 					<tr>
 						<th scope="row"><label for="beepo_token"><?php esc_html_e( 'Source token', 'beepo' ); ?></label></th>
@@ -436,10 +626,10 @@ class Beepo_Admin {
 						</td>
 					</tr>
 					<tr>
-						<th scope="row"><label for="checkin_url"><?php esc_html_e( 'Check-in URL', 'beepo' ); ?></label></th>
+						<th scope="row"><label for="checkin_url"><?php esc_html_e( 'Downtime check-in', 'beepo' ); ?></label></th>
 						<td>
 							<input name="checkin_url" id="checkin_url" type="url" class="regular-text code" value="<?php echo esc_attr( $settings['checkin_url'] ); ?>" placeholder="https://in.beepo.dev/c/…">
-							<p class="description"><?php printf( /* translators: %s: link */ esc_html__( 'Optional. Beepo tells you when the site goes down or WP-Cron stops. %s, set it to every 5 minutes and paste its URL here.', 'beepo' ), '<a href="' . esc_url( self::APP_URL . '/new?start=checkin' ) . '" target="_blank" rel="noopener">' . esc_html__( 'Make a check-in in Beepo', 'beepo' ) . ' ↗</a>' ); ?></p>
+							<p class="description"><?php printf( /* translators: %s: link */ esc_html__( 'Optional. The site pings this address every 5 minutes, and Beepo tells you when the pings stop. %s, set it to every 5 minutes and paste its URL here. WP-Cron only runs when someone visits the site, so on a quiet site use a real cron job for wp-cron.php, or you’ll get false alarms.', 'beepo' ), '<a href="' . esc_url( self::APP_URL . '/new?start=checkin' ) . '" target="_blank" rel="noopener">' . esc_html__( 'Make a check-in in Beepo', 'beepo' ) . ' ↗</a>' ); ?></p>
 							<?php
 							$beat = get_option( 'beepo_heartbeat' );
 							if ( $settings['checkin_url'] && is_array( $beat ) ) :
@@ -458,6 +648,7 @@ class Beepo_Admin {
 						</td>
 					</tr>
 				</table>
+				</details>
 
 				<h2><?php esc_html_e( 'What to send', 'beepo' ); ?></h2>
 				<p><?php esc_html_e( 'High rings through Focus and silent mode. Normal is a regular push. Low lands in the chat without a sound.', 'beepo' ); ?></p>
@@ -607,6 +798,14 @@ class Beepo_Admin {
 			.beepo-settings .beepo-card { background: #fff; border: 1px solid #c3c4c7; border-left: 4px solid #00a32a; padding: 4px 20px 14px; max-width: 780px; margin: 16px 0; }
 			.beepo-settings .beepo-test { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 12px 0 4px; }
 			.beepo-settings .beepo-steps { max-width: 780px; margin-left: 1.4em; }
+			.beepo-settings .beepo-connect { border-left-color: #2271b1; }
+			.beepo-settings .beepo-connect .button.hero { font-size: 15px; padding: 6px 20px; min-height: 40px; }
+			.beepo-settings .beepo-pair { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border-top: 1px solid #f0f0f1; margin-top: 14px; padding-top: 14px; }
+			.beepo-settings .beepo-pair input.code { width: 130px; text-transform: uppercase; }
+			.beepo-settings .beepo-advanced { margin: 18px 0 8px; max-width: 980px; }
+			.beepo-settings .beepo-advanced summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+			.beepo-settings .beepo-disconnect { margin-top: 8px; }
+			.beepo-settings .beepo-disconnect .button-link { color: #b32d2e; }
 			.beepo-settings .beepo-steps li { margin-bottom: 14px; line-height: 2; }
 			.beepo-settings .beepo-steps .button { margin-left: 6px; }
 		</style>
