@@ -1,0 +1,483 @@
+<?php
+/**
+ * Settings page.
+ *
+ * @package Beepo
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Settings › Beepo: connect, pick events, send a test, see the delivery log.
+ */
+class Beepo_Admin {
+
+	const SLUG = 'beepo';
+
+	/**
+	 * Hooks.
+	 */
+	public static function init() {
+		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
+		add_action( 'admin_post_beepo_save', array( __CLASS__, 'save' ) );
+		add_action( 'admin_post_beepo_test', array( __CLASS__, 'test' ) );
+		add_action( 'admin_notices', array( __CLASS__, 'connect_notice' ) );
+		add_action( 'wp_ajax_beepo_dismiss', array( __CLASS__, 'dismiss' ) );
+		add_filter( 'plugin_action_links_' . plugin_basename( BEEPO_FILE ), array( __CLASS__, 'links' ) );
+	}
+
+	/**
+	 * Menu item.
+	 */
+	public static function menu() {
+		add_options_page( __( 'Beepo', 'beepo' ), __( 'Beepo', 'beepo' ), 'manage_options', self::SLUG, array( __CLASS__, 'render' ) );
+	}
+
+	/**
+	 * Settings link on the Plugins screen.
+	 *
+	 * @param array $links Links.
+	 * @return array
+	 */
+	public static function links( $links ) {
+		array_unshift( $links, '<a href="' . esc_url( self::page_url() ) . '">' . esc_html__( 'Settings', 'beepo' ) . '</a>' );
+		return $links;
+	}
+
+	/**
+	 * Page address.
+	 *
+	 * @param array $args Query args.
+	 * @return string
+	 */
+	public static function page_url( array $args = array() ) {
+		return add_query_arg( array_merge( array( 'page' => self::SLUG ), $args ), admin_url( 'options-general.php' ) );
+	}
+
+	/**
+	 * One dismissible notice on the dashboard and Plugins screen until the plugin is connected.
+	 */
+	public static function connect_notice() {
+		$screen = get_current_screen();
+		if ( Beepo_Settings::connected() || ! current_user_can( 'manage_options' ) || ! $screen || ! in_array( $screen->id, array( 'dashboard', 'plugins' ), true ) || get_user_meta( get_current_user_id(), 'beepo_notice_dismissed', true ) ) {
+			return;
+		}
+		printf(
+			'<div class="notice notice-info is-dismissible beepo-connect-notice"><p>%s <a href="%s">%s</a></p></div>',
+			esc_html__( 'Beepo is installed. Paste your source token to start getting alerts on your phone.', 'beepo' ),
+			esc_url( self::page_url() ),
+			esc_html__( 'Connect Beepo', 'beepo' )
+		);
+		$nonce = wp_create_nonce( 'beepo_dismiss' );
+		wp_print_inline_script_tag(
+			'document.addEventListener("click",function(e){if(e.target.closest(".beepo-connect-notice .notice-dismiss")){fetch(ajaxurl,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"action=beepo_dismiss&_wpnonce=' . esc_js( $nonce ) . '"});}});'
+		);
+	}
+
+	/**
+	 * Remembers that the notice was closed.
+	 */
+	public static function dismiss() {
+		check_ajax_referer( 'beepo_dismiss' );
+		update_user_meta( get_current_user_id(), 'beepo_notice_dismissed', 1 );
+		wp_send_json_success();
+	}
+
+	/**
+	 * Saves the form.
+	 */
+	public static function save() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You can’t change these settings.', 'beepo' ) );
+		}
+		check_admin_referer( 'beepo_save' );
+
+		$token = isset( $_POST['beepo_token'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['beepo_token'] ) ) ) : '';
+		if ( '' !== $token && false === strpos( $token, '•' ) ) {
+			if ( 0 !== strpos( $token, 'beepo_tk_' ) ) {
+				self::back( array( 'beepo_error' => 'token' ) );
+			}
+			update_option( Beepo_Settings::TOKEN, $token, false );
+		}
+		if ( ! empty( $_POST['beepo_forget_token'] ) ) {
+			delete_option( Beepo_Settings::TOKEN );
+		}
+		$secret = isset( $_POST['beepo_secret'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['beepo_secret'] ) ) ) : '';
+		if ( '' !== $secret && false === strpos( $secret, '•' ) ) {
+			if ( 0 !== strpos( $secret, 'beepo_sk_' ) ) {
+				self::back( array( 'beepo_error' => 'secret' ) );
+			}
+			update_option( Beepo_Settings::SECRET, $secret, false );
+		}
+		if ( ! empty( $_POST['beepo_forget_secret'] ) ) {
+			delete_option( Beepo_Settings::SECRET );
+		}
+
+		$checkin = isset( $_POST['checkin_url'] ) ? trim( esc_url_raw( wp_unslash( $_POST['checkin_url'] ) ) ) : '';
+		if ( '' !== $checkin && ! Beepo_Heartbeat::valid_url( $checkin ) ) {
+			self::back( array( 'beepo_error' => 'checkin' ) );
+		}
+
+		$events = array();
+		$posted = isset( $_POST['events'] ) && is_array( $_POST['events'] ) ? map_deep( wp_unslash( $_POST['events'] ), 'sanitize_text_field' ) : array();
+		foreach ( Beepo_Plugin::integrations() as $integration ) {
+			foreach ( array_keys( $integration->events() ) as $event_id ) {
+				$row                 = isset( $posted[ $event_id ] ) && is_array( $posted[ $event_id ] ) ? $posted[ $event_id ] : array();
+				$priority            = isset( $row['priority'] ) && in_array( $row['priority'], array( 'low', 'normal', 'high' ), true ) ? $row['priority'] : 'normal';
+				$events[ $event_id ] = array(
+					'on'       => ! empty( $row['on'] ),
+					'priority' => $priority,
+				);
+			}
+		}
+
+		Beepo_Settings::update(
+			array(
+				'events'           => $events,
+				'checkin_url'      => $checkin,
+				'customer_details' => ! empty( $_POST['customer_details'] ),
+				'form_fields'      => ! empty( $_POST['form_fields'] ),
+				'order_min_total'  => isset( $_POST['order_min_total'] ) ? max( 0, (float) sanitize_text_field( wp_unslash( $_POST['order_min_total'] ) ) ) : 0,
+				'order_ring'       => ! empty( $_POST['order_ring'] ),
+				'action_user'      => isset( $_POST['action_user'] ) ? absint( $_POST['action_user'] ) : 0,
+			)
+		);
+		if ( $checkin ) {
+			Beepo_Heartbeat::ping();
+		}
+		self::back( array( 'beepo_saved' => 1 ) );
+	}
+
+	/**
+	 * Sends a test card right away and shows the result.
+	 */
+	public static function test() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You can’t do that.', 'beepo' ) );
+		}
+		check_admin_referer( 'beepo_test' );
+		$card   = array(
+			'event'   => 'beepo.test',
+			/* translators: %s: site name */
+			'title'   => sprintf( __( 'Test from %s', 'beepo' ), wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ) ),
+			'message' => __( 'The WordPress plugin is connected. Cards for the events you ticked will arrive here.', 'beepo' ),
+			'status'  => 'success',
+			'url'     => self::page_url(),
+			'data'    => array(
+				'site'      => home_url( '/' ),
+				'wordpress' => get_bloginfo( 'version' ),
+				'plugin'    => BEEPO_VERSION,
+			),
+		);
+		$result = Beepo_Client::send( Beepo_Queue::clean( $card ), 10 );
+		Beepo_Log::add( 'beepo.test', $card['title'], $result['ok'] ? 'sent' : 'failed', $result['code'], $result['error'] );
+		self::back( $result['ok'] ? array( 'beepo_test' => 'ok' ) : array( 'beepo_test' => 'fail' ) );
+	}
+
+	/**
+	 * Redirects back to the page.
+	 *
+	 * @param array $args Query args.
+	 */
+	private static function back( array $args ) {
+		wp_safe_redirect( self::page_url( $args ) );
+		exit;
+	}
+
+	/**
+	 * Masked value for a saved secret.
+	 *
+	 * @param string $value Secret.
+	 * @return string
+	 */
+	private static function mask( $value ) {
+		return '' === $value ? '' : substr( $value, 0, 9 ) . str_repeat( '•', 8 ) . substr( $value, -4 );
+	}
+
+	/**
+	 * The page.
+	 */
+	public static function render() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		$settings = Beepo_Settings::all();
+		$token    = Beepo_Settings::token();
+		$secret   = Beepo_Settings::secret();
+		$me       = $token ? get_transient( 'beepo_me' ) : false;
+		if ( $token && false === $me ) {
+			$me = Beepo_Client::me();
+			$me = is_wp_error( $me ) ? array( 'error' => $me->get_error_message() ) : $me;
+			set_transient( 'beepo_me', $me, 10 * MINUTE_IN_SECONDS );
+		}
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only flags after a redirect.
+		$flags = array(
+			'saved' => isset( $_GET['beepo_saved'] ),
+			'test'  => isset( $_GET['beepo_test'] ) ? sanitize_key( $_GET['beepo_test'] ) : '',
+			'error' => isset( $_GET['beepo_error'] ) ? sanitize_key( $_GET['beepo_error'] ) : '',
+		);
+		// phpcs:enable
+		if ( $flags['saved'] ) {
+			delete_transient( 'beepo_me' );
+		}
+		$errors = array(
+			'token'   => __( 'That doesn’t look like a source token. It starts with beepo_tk_.', 'beepo' ),
+			'secret'  => __( 'That doesn’t look like a signing secret. It starts with beepo_sk_.', 'beepo' ),
+			'checkin' => __( 'That doesn’t look like a check-in URL. It looks like https://in.beepo.dev/c/…', 'beepo' ),
+		);
+		?>
+		<div class="wrap beepo-settings">
+			<h1><?php esc_html_e( 'Beepo', 'beepo' ); ?></h1>
+			<p><?php esc_html_e( 'Get a push on your phone when something on this site needs you.', 'beepo' ); ?></p>
+
+			<?php if ( $flags['saved'] ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Settings saved.', 'beepo' ); ?></p></div>
+			<?php endif; ?>
+			<?php if ( 'ok' === $flags['test'] ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Test card sent. It should be on your phone now.', 'beepo' ); ?></p></div>
+			<?php elseif ( 'fail' === $flags['test'] ) : ?>
+				<div class="notice notice-error"><p><?php esc_html_e( 'The test card wasn’t sent. The delivery log below says why.', 'beepo' ); ?></p></div>
+			<?php endif; ?>
+			<?php if ( isset( $errors[ $flags['error'] ] ) ) : ?>
+				<div class="notice notice-error"><p><?php echo esc_html( $errors[ $flags['error'] ] ); ?></p></div>
+			<?php endif; ?>
+
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+				<input type="hidden" name="action" value="beepo_save">
+				<?php wp_nonce_field( 'beepo_save' ); ?>
+
+				<h2><?php esc_html_e( 'Connect', 'beepo' ); ?></h2>
+				<p>
+					<?php
+					printf(
+						/* translators: %s: link to Beepo */
+						esc_html__( 'In the Beepo app, press + › Add a source › My own code, name it after this site, and copy its keys here. No account yet? %s', 'beepo' ),
+						'<a href="https://beepo.dev" target="_blank" rel="noopener">' . esc_html__( 'Get Beepo', 'beepo' ) . '</a>'
+					);
+					?>
+				</p>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row"><label for="beepo_token"><?php esc_html_e( 'Source token', 'beepo' ); ?></label></th>
+						<td>
+							<input name="beepo_token" id="beepo_token" type="text" class="regular-text code" autocomplete="off" value="<?php echo esc_attr( self::mask( $token ) ); ?>" placeholder="beepo_tk_…" <?php disabled( defined( 'BEEPO_TOKEN' ) ); ?>>
+							<?php if ( $token && is_array( $me ) && isset( $me['chat']['name'] ) ) : ?>
+								<p class="description beepo-ok">
+									<?php
+									/* translators: %s: chat name */
+									printf( esc_html__( 'Connected. Cards go to the chat “%s”.', 'beepo' ), esc_html( $me['chat']['name'] ) );
+									?>
+								</p>
+							<?php elseif ( $token && is_array( $me ) && isset( $me['error'] ) ) : ?>
+								<p class="description beepo-bad">
+									<?php
+									/* translators: %s: error */
+									printf( esc_html__( 'Beepo didn’t accept this token: %s', 'beepo' ), esc_html( $me['error'] ) );
+									?>
+								</p>
+							<?php endif; ?>
+							<?php if ( $token && ! defined( 'BEEPO_TOKEN' ) ) : ?>
+								<label><input type="checkbox" name="beepo_forget_token" value="1"> <?php esc_html_e( 'Remove the token', 'beepo' ); ?></label>
+							<?php endif; ?>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="beepo_secret"><?php esc_html_e( 'Signing secret', 'beepo' ); ?></label></th>
+						<td>
+							<input name="beepo_secret" id="beepo_secret" type="text" class="regular-text code" autocomplete="off" value="<?php echo esc_attr( self::mask( $secret ) ); ?>" placeholder="beepo_sk_…" <?php disabled( defined( 'BEEPO_SIGNING_SECRET' ) ); ?>>
+							<p class="description">
+								<?php
+								if ( Beepo_Actions::buttons_available() ) {
+									esc_html_e( 'Buttons are on: Approve, Spam, Mark complete and Accept act on this site.', 'beepo' );
+								} elseif ( '' !== $secret ) {
+									esc_html_e( 'Buttons need the site to be reachable on https. Cards still link to wp-admin.', 'beepo' );
+								} else {
+									esc_html_e( 'Optional. With it, cards get buttons that act on this site, like Approve comment or Mark order complete.', 'beepo' );
+								}
+								?>
+							</p>
+							<?php if ( $secret && ! defined( 'BEEPO_SIGNING_SECRET' ) ) : ?>
+								<label><input type="checkbox" name="beepo_forget_secret" value="1"> <?php esc_html_e( 'Remove the secret', 'beepo' ); ?></label>
+							<?php endif; ?>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="checkin_url"><?php esc_html_e( 'Check-in URL', 'beepo' ); ?></label></th>
+						<td>
+							<input name="checkin_url" id="checkin_url" type="url" class="regular-text code" value="<?php echo esc_attr( $settings['checkin_url'] ); ?>" placeholder="https://in.beepo.dev/c/…">
+							<p class="description"><?php esc_html_e( 'Optional. Make a check-in in Beepo that expects a ping every 5 minutes. The site pings it, and Beepo tells you when the pings stop: the site is down or WP-Cron stopped.', 'beepo' ); ?></p>
+							<?php
+							$beat = get_option( 'beepo_heartbeat' );
+							if ( $settings['checkin_url'] && is_array( $beat ) ) :
+								?>
+								<p class="description <?php echo $beat['ok'] ? 'beepo-ok' : 'beepo-bad'; ?>">
+									<?php
+									printf(
+										/* translators: 1: time ago, 2: ok or failed */
+										esc_html__( 'Last ping %1$s ago: %2$s.', 'beepo' ),
+										esc_html( human_time_diff( (int) $beat['time'] ) ),
+										$beat['ok'] ? esc_html__( 'OK', 'beepo' ) : esc_html__( 'failed', 'beepo' )
+									);
+									?>
+								</p>
+							<?php endif; ?>
+						</td>
+					</tr>
+				</table>
+
+				<h2><?php esc_html_e( 'What to send', 'beepo' ); ?></h2>
+				<p><?php esc_html_e( 'High rings through Focus and silent mode. Normal is a regular push. Low lands in the chat without a sound.', 'beepo' ); ?></p>
+				<?php foreach ( Beepo_Plugin::integrations() as $integration ) : ?>
+					<?php
+					$available = $integration->is_available();
+					$events    = $integration->events();
+					?>
+					<h3><?php echo esc_html( $integration->label() ); ?></h3>
+					<?php if ( ! $available ) : ?>
+						<p class="description"><?php echo esc_html( $integration->unavailable_note() ); ?></p>
+					<?php elseif ( $integration instanceof Beepo_Forms ) : ?>
+						<p class="description">
+							<?php
+							/* translators: %s: plugin names */
+							printf( esc_html__( 'Found: %s.', 'beepo' ), esc_html( implode( ', ', $integration->active_plugins() ) ) );
+							?>
+						</p>
+					<?php endif; ?>
+					<table class="widefat striped beepo-events" role="presentation">
+						<tbody>
+						<?php foreach ( $events as $event_id => $def ) : ?>
+							<?php $setting = Beepo_Settings::event( $event_id ); ?>
+							<tr class="<?php echo $available ? '' : 'beepo-off'; ?>">
+								<td class="beepo-check">
+									<label>
+										<input type="checkbox" name="events[<?php echo esc_attr( $event_id ); ?>][on]" value="1" <?php checked( $setting['on'] ); ?> <?php disabled( ! $available ); ?>>
+										<strong><?php echo esc_html( $def['label'] ); ?></strong>
+									</label>
+									<?php if ( ! empty( $def['help'] ) ) : ?>
+										<br><span class="description"><?php echo esc_html( $def['help'] ); ?></span>
+									<?php endif; ?>
+								</td>
+								<td class="beepo-priority">
+									<select name="events[<?php echo esc_attr( $event_id ); ?>][priority]" aria-label="<?php esc_attr_e( 'Priority', 'beepo' ); ?>" <?php disabled( ! $available ); ?>>
+										<option value="high" <?php selected( $setting['priority'], 'high' ); ?>><?php esc_html_e( 'High', 'beepo' ); ?></option>
+										<option value="normal" <?php selected( $setting['priority'], 'normal' ); ?>><?php esc_html_e( 'Normal', 'beepo' ); ?></option>
+										<option value="low" <?php selected( $setting['priority'], 'low' ); ?>><?php esc_html_e( 'Low (silent)', 'beepo' ); ?></option>
+									</select>
+								</td>
+							</tr>
+						<?php endforeach; ?>
+						</tbody>
+					</table>
+					<?php if ( $integration instanceof Beepo_Woo && $available ) : ?>
+						<table class="form-table" role="presentation">
+							<tr>
+								<th scope="row"><label for="order_min_total"><?php esc_html_e( 'Only orders from', 'beepo' ); ?></label></th>
+								<td>
+									<input name="order_min_total" id="order_min_total" type="number" min="0" step="0.01" class="small-text" value="<?php echo esc_attr( (string) $settings['order_min_total'] ); ?>">
+									<span class="description"><?php esc_html_e( '0 sends every order.', 'beepo' ); ?></span>
+								</td>
+							</tr>
+							<tr>
+								<th scope="row"><?php esc_html_e( 'Ring for new orders', 'beepo' ); ?></th>
+								<td>
+									<label><input type="checkbox" name="order_ring" value="1" <?php checked( $settings['order_ring'] ); ?>> <?php esc_html_e( 'Ring through Focus and repeat every minute (up to 5 times) until someone presses Accept. For restaurants and pickup shops.', 'beepo' ); ?></label>
+								</td>
+							</tr>
+						</table>
+					<?php endif; ?>
+				<?php endforeach; ?>
+
+				<h2><?php esc_html_e( 'Privacy and buttons', 'beepo' ); ?></h2>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Customer details', 'beepo' ); ?></th>
+						<td><label><input type="checkbox" name="customer_details" value="1" <?php checked( $settings['customer_details'] ); ?>> <?php esc_html_e( 'Include customers’ and new users’ names and email addresses on cards', 'beepo' ); ?></label></td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Form fields', 'beepo' ); ?></th>
+						<td><label><input type="checkbox" name="form_fields" value="1" <?php checked( $settings['form_fields'] ); ?>> <?php esc_html_e( 'Include what people typed in forms. Off sends only the form’s name.', 'beepo' ); ?></label></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="action_user"><?php esc_html_e( 'Buttons act as', 'beepo' ); ?></label></th>
+						<td>
+							<?php
+							wp_dropdown_users(
+								array(
+									'name'             => 'action_user',
+									'id'               => 'action_user',
+									'selected'         => (int) $settings['action_user'],
+									'role__in'         => array( 'administrator', 'shop_manager', 'editor' ),
+									'show_option_none' => __( 'First administrator', 'beepo' ),
+									'option_none_value' => 0,
+								)
+							);
+							?>
+							<p class="description"><?php esc_html_e( 'The WordPress user that buttons act as. Order notes and comment logs also name the person who pressed.', 'beepo' ); ?></p>
+						</td>
+					</tr>
+				</table>
+
+				<?php submit_button( __( 'Save settings', 'beepo' ) ); ?>
+			</form>
+
+			<?php if ( $token ) : ?>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+					<input type="hidden" name="action" value="beepo_test">
+					<?php wp_nonce_field( 'beepo_test' ); ?>
+					<?php submit_button( __( 'Send a test card', 'beepo' ), 'secondary', 'submit', false ); ?>
+				</form>
+			<?php endif; ?>
+
+			<h2><?php esc_html_e( 'Delivery log', 'beepo' ); ?></h2>
+			<p class="description">
+				<?php
+				$remaining = get_option( 'beepo_quota_remaining', null );
+				$waiting   = Beepo_Queue::waiting();
+				/* translators: %d: number of cards */
+				echo esc_html( sprintf( _n( '%d card waiting to be sent.', '%d cards waiting to be sent.', $waiting, 'beepo' ), $waiting ) );
+				if ( null !== $remaining ) {
+					echo ' ';
+					/* translators: %s: number of events */
+					echo esc_html( sprintf( __( '%s events left on your Beepo plan this month.', 'beepo' ), number_format_i18n( (int) $remaining ) ) );
+				}
+				?>
+			</p>
+			<?php $log = Beepo_Log::all(); ?>
+			<?php if ( ! $log ) : ?>
+				<p><?php esc_html_e( 'Nothing sent yet.', 'beepo' ); ?></p>
+			<?php else : ?>
+				<table class="widefat striped">
+					<thead><tr><th><?php esc_html_e( 'When', 'beepo' ); ?></th><th><?php esc_html_e( 'Event', 'beepo' ); ?></th><th><?php esc_html_e( 'Card', 'beepo' ); ?></th><th><?php esc_html_e( 'Result', 'beepo' ); ?></th></tr></thead>
+					<tbody>
+					<?php foreach ( $log as $line ) : ?>
+						<tr>
+							<td>
+								<?php
+								/* translators: %s: time ago */
+								echo esc_html( sprintf( __( '%s ago', 'beepo' ), human_time_diff( (int) $line['time'] ) ) );
+								?>
+							</td>
+							<td><code><?php echo esc_html( $line['event'] ); ?></code></td>
+							<td><?php echo esc_html( $line['title'] ); ?></td>
+							<td class="<?php echo in_array( $line['status'], array( 'sent', 'duplicate' ), true ) ? 'beepo-ok' : 'beepo-bad'; ?>">
+								<?php
+								echo esc_html( $line['status'] . ( $line['code'] ? ' · ' . $line['code'] : '' ) . ( $line['note'] ? ' · ' . $line['note'] : '' ) );
+								?>
+							</td>
+						</tr>
+					<?php endforeach; ?>
+					</tbody>
+				</table>
+			<?php endif; ?>
+		</div>
+		<style>
+			.beepo-settings .beepo-events { max-width: 820px; margin-bottom: 8px; }
+			.beepo-settings .beepo-events td { vertical-align: middle; }
+			.beepo-settings .beepo-priority { width: 160px; text-align: right; }
+			.beepo-settings .beepo-off { opacity: .55; }
+			.beepo-settings .beepo-ok { color: #00733b; }
+			.beepo-settings .beepo-bad { color: #b32d2e; }
+		</style>
+		<?php
+	}
+}
