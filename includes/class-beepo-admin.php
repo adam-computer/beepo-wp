@@ -31,6 +31,7 @@ class Beepo_Admin {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
 		add_action( 'admin_post_beepo_save', array( __CLASS__, 'save' ) );
 		add_action( 'admin_post_beepo_test', array( __CLASS__, 'test' ) );
+		add_action( 'admin_post_beepo_checkin_test', array( __CLASS__, 'checkin_test' ) );
 		add_action( 'admin_post_beepo_connect', array( __CLASS__, 'connect' ) );
 		add_action( 'admin_post_beepo_connected', array( __CLASS__, 'connected' ) );
 		add_action( 'admin_post_beepo_pair', array( __CLASS__, 'pair' ) );
@@ -435,6 +436,47 @@ class Beepo_Admin {
 	}
 
 	/**
+	 * Tests the downtime check-in: reports a failure, then a good ping, so a "failed" card and a
+	 * "back up" card arrive. The check-in ends up as it was: up.
+	 */
+	public static function checkin_test() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You can’t do that.', 'beepo' ) );
+		}
+		check_admin_referer( 'beepo_checkin_test' );
+		$url = untrailingslashit( (string) Beepo_Settings::get( 'checkin_url', '' ) );
+		if ( '' === $url || ! Beepo_Heartbeat::valid_url( $url ) ) {
+			self::back( array() );
+		}
+		$site = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+		$fail = wp_remote_post(
+			$url . '/fail',
+			array(
+				'timeout' => 10,
+				'headers' => array( 'content-type' => 'text/plain' ),
+				/* translators: %s: site name */
+				'body'    => sprintf( __( 'Test from Settings › Beepo on %s. The site is fine: this is what a downtime alert looks like. A “back up” card follows.', 'beepo' ), $site ),
+			)
+		);
+		$ok    = ! is_wp_error( $fail ) && 200 === (int) wp_remote_retrieve_response_code( $fail );
+		$error = $ok ? '' : ( is_wp_error( $fail ) ? $fail->get_error_message() : 'HTTP ' . (int) wp_remote_retrieve_response_code( $fail ) );
+		if ( $ok ) {
+			// Back up straight away, so the test doesn't leave the check-in down.
+			Beepo_Heartbeat::ping();
+		}
+		set_transient(
+			'beepo_checkin_test',
+			array(
+				'ok'    => $ok,
+				'time'  => time(),
+				'error' => 404 === (int) wp_remote_retrieve_response_code( $fail ) ? __( 'Beepo doesn’t know this check-in URL. Was the check-in deleted, or its URL changed?', 'beepo' ) : $error,
+			),
+			HOUR_IN_SECONDS
+		);
+		self::back( array( 'beepo_checkin_tested' => 1 ) );
+	}
+
+	/**
 	 * Redirects back to the page.
 	 *
 	 * @param array $args Query args.
@@ -743,6 +785,26 @@ class Beepo_Admin {
 									?>
 								</p>
 							<?php endif; ?>
+							<?php if ( $settings['checkin_url'] && '' === Beepo_Settings::copy_of() ) : ?>
+								<?php $ctest = get_transient( 'beepo_checkin_test' ); ?>
+								<p class="beepo-test" id="beepo-checkin-test">
+									<button type="submit" form="beepo-checkin-test-form" class="button"><?php esc_html_e( 'Send a test alert', 'beepo' ); ?></button>
+									<span class="description"><?php esc_html_e( 'You get a “failed” card, then a “back up” card a moment later. The check-in stays on.', 'beepo' ); ?></span>
+								</p>
+								<?php if ( is_array( $ctest ) ) : ?>
+									<p class="<?php echo $ctest['ok'] ? 'beepo-ok' : 'beepo-bad'; ?>">
+										<?php
+										if ( $ctest['ok'] ) {
+											/* translators: %s: time ago */
+											printf( esc_html__( '✓ Test alert sent %s ago. Check your phone.', 'beepo' ), esc_html( human_time_diff( (int) $ctest['time'] ) ) );
+										} else {
+											/* translators: %s: error */
+											printf( esc_html__( '✗ The test alert wasn’t sent: %s', 'beepo' ), esc_html( $ctest['error'] ? $ctest['error'] : __( 'no answer from Beepo', 'beepo' ) ) );
+										}
+										?>
+									</p>
+								<?php endif; ?>
+							<?php endif; ?>
 						</td>
 					</tr>
 				</table>
@@ -841,6 +903,10 @@ class Beepo_Admin {
 				</table>
 
 				<?php submit_button( __( 'Save settings', 'beepo' ) ); ?>
+			</form>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" id="beepo-checkin-test-form">
+				<input type="hidden" name="action" value="beepo_checkin_test">
+				<?php wp_nonce_field( 'beepo_checkin_test', '_wpnonce', true, true ); ?>
 			</form>
 
 
