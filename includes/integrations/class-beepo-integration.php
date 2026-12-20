@@ -57,6 +57,15 @@ abstract class Beepo_Integration {
 	}
 
 	/**
+	 * A line under its events on the settings page, when available.
+	 *
+	 * @return string
+	 */
+	public function settings_note() {
+		return '';
+	}
+
+	/**
 	 * Whether an event is on (to skip work for events nobody wants).
 	 *
 	 * @param string $event_id Event id.

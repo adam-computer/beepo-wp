@@ -1083,8 +1083,8 @@ class Beepo_Admin {
 						<?php endforeach; ?>
 						</tbody>
 					</table>
-					<?php if ( $integration instanceof Beepo_MainWP && $available ) : ?>
-						<p class="description"><?php esc_html_e( 'Want cards from inside each client site too (crashes, failed logins, orders, forms)? Make an agency key in Beepo (Add a source › A WordPress site › Many client sites), then in MainWP › Plugins › Install add Beepo and the key plugin to all sites at once. Each site joins your chat by itself.', 'beepo' ); ?></p>
+					<?php if ( $available && '' !== $integration->settings_note() ) : ?>
+						<p class="description"><?php echo esc_html( $integration->settings_note() ); ?></p>
 					<?php endif; ?>
 					<?php if ( $integration instanceof Beepo_Woo && $available ) : ?>
 						<table class="form-table" role="presentation">

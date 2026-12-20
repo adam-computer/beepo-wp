@@ -54,11 +54,27 @@ class Beepo_Plugin {
 	 */
 	public static function integrations() {
 		// Built on first use: a fatal error during plugin loading needs the event list before boot().
-		if ( ! self::$integrations ) {
-			foreach ( array( new Beepo_Site(), new Beepo_Security(), new Beepo_Content(), new Beepo_Forms(), new Beepo_Woo(), new Beepo_Bookings(), new Beepo_MainWP() ) as $integration ) {
-				self::$integrations[ $integration->id() ] = $integration;
+		if ( self::$integrations ) {
+			return self::$integrations;
+		}
+		$list = array( new Beepo_Site(), new Beepo_Security(), new Beepo_Content(), new Beepo_Forms(), new Beepo_Woo(), new Beepo_Bookings() );
+		/**
+		 * Add-ons add their own integrations here, like Beepo for MainWP. Each one extends Beepo_Integration.
+		 *
+		 * @param Beepo_Integration[] $list Integrations.
+		 */
+		$list  = apply_filters( 'beepo_integrations', $list );
+		$built = array();
+		foreach ( $list as $integration ) {
+			if ( $integration instanceof Beepo_Integration ) {
+				$built[ $integration->id() ] = $integration;
 			}
 		}
+		// Too early for add-ons to have hooked in: don't keep this list.
+		if ( ! did_action( 'plugins_loaded' ) ) {
+			return $built;
+		}
+		self::$integrations = $built;
 		return self::$integrations;
 	}
 

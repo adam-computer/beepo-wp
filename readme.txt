@@ -4,7 +4,7 @@ Tags: notifications, push notifications, alerts, woocommerce, monitoring
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.4.0
+Stable tag: 0.4.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -57,8 +57,8 @@ What makes it different from an email or a plain push: cards have buttons that a
 
 **Agencies and many client sites**
 
-* One agency key joins every site to the same chat by itself, with no Connect button: set it in wp-config.php, run it as a code snippet from ManageWP or MainWP, or bulk-install the small key plugin next to Beepo from any dashboard
-* On a MainWP Dashboard: client sites going down and coming back (from MainWP's uptime checks), syncs that fail, failed updates, and one card a day with the updates waiting across all sites, with an **Update all plugins** button
+* One agency key joins every site by itself, to one chat or a chat per site, with no Connect button: set it in wp-config.php, run it as a code snippet from ManageWP or MainWP, or bulk-install the small key plugin next to Beepo from any dashboard
+* On a MainWP Dashboard, add the free Beepo for MainWP add-on: client sites going down and coming back, syncs and updates that fail, and a daily list of updates waiting with an **Update all plugins** button
 
 **Is the site still up?**
 
@@ -117,11 +117,11 @@ The WooCommerce app is great for orders. Beepo adds what it doesn't cover: PHP e
 
 = I manage many client sites. Do I press Connect on each one? =
 
-No. In Beepo, go to Add a source › A WordPress site › Many client sites and make an agency key. Put it on every site with `define( 'BEEPO_CONNECT_KEY', 'beepo_wpk_…' );` in wp-config.php, a code snippet in ManageWP or MainWP, or by bulk-installing the key plugin next to Beepo. Each site joins the chat by itself, and still gets its own keys, so Disconnect works per site. Revoking the key stops new sites from joining.
+No. In Beepo, go to Add a source › A WordPress site › Many client sites and make an agency key. Put it on every site with `define( 'BEEPO_CONNECT_KEY', 'beepo_wpk_…' );` in wp-config.php, a code snippet in ManageWP or MainWP, or by bulk-installing the key plugin next to Beepo. Each site joins by itself, to one chat or a chat of its own, and still gets its own keys, so Disconnect works per site. Revoking the key stops new sites from joining.
 
 = Does it work with MainWP? =
 
-Yes. Install Beepo on your MainWP Dashboard site too: it sends client sites going down and coming back, failed syncs and updates, and a daily list of updates waiting with an Update all plugins button.
+Yes. Install Beepo and the Beepo for MainWP add-on on your MainWP Dashboard site: it sends client sites going down and coming back, failed syncs and updates, and a daily list of updates waiting with an Update all plugins button.
 
 = My cards arrive late =
 
@@ -134,6 +134,9 @@ If WP-Cron is turned off on your site, retries wait for a real cron job. Tools �
 3. The delivery log shows every card the site sent to Beepo.
 
 == Changelog ==
+
+= 0.4.1 =
+* The MainWP cards moved to their own add-on, Beepo for MainWP, which also adds a Beepo page under MainWP › Add-ons. Add-ons can add integrations with the `beepo_integrations` filter.
 
 = 0.4.0 =
 * Agency keys: one key joins many sites to one chat, with no Connect button. Set it in wp-config.php, with a dashboard code snippet, or with the key plugin.

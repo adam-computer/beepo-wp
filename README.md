@@ -53,7 +53,7 @@ Each event has its own switch and priority (Low, Normal or High).
 | Content | Comments waiting for approval, posts submitted for review, new users | Approve, Spam, Publish |
 | Site health | PHP fatal errors, emails that fail to send, failed and waiting updates, disk almost full, stuck WP-Cron tasks, SSL certificate running out | |
 | Security | New administrators, bursts of failed logins, plugins activated or deleted, an administrator signing in from a new device | Log them out |
-| MainWP (on the Dashboard site) | Client sites down and back up (MainWP uptime checks), failed syncs, failed updates, a daily list of updates waiting across all sites, what Update all did | Update all plugins |
+| MainWP (Dashboard site, with the Beepo for MainWP add-on) | Client sites down and back up (MainWP uptime checks), failed syncs, failed updates, a daily list of updates waiting across all sites, what Update all did | Update all plugins |
 | Downtime | One click makes a Beepo check-in. Miss 10 minutes and you get a card | |
 
 **Ring mode** makes new orders ring through Focus and repeat every minute (up to 5 times) until someone opens the chat or taps **Accept**: made for restaurants and pickup shops.
@@ -113,6 +113,7 @@ Handlers run as the user chosen in Settings › Beepo, so check capabilities as 
 
 | Name | What it does |
 | --- | --- |
+| `beepo_integrations` filter | Add your own integration: a class extending `Beepo_Integration`, with its events on Settings › Beepo (Beepo for MainWP uses it) |
 | `beepo_buttons_available` filter | Force buttons on or off, for example on a staging site behind a tunnel |
 | `beepo_order_accepted` action | Runs when someone presses Accept on an order, with the order and who pressed it |
 | `beepo_api_url` filter, `BEEPO_API_URL` | Point the plugin at another Beepo API |
