@@ -149,8 +149,44 @@ class Beepo_MainWP extends Beepo_Integration {
 	protected function sites() {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- see site().
-		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, name, url, plugin_upgrades, theme_upgrades FROM %i WHERE suspended = 0 ORDER BY name', $wpdb->prefix . 'mainwp_wp' ) );
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, name, url, plugin_upgrades, theme_upgrades, ignored_plugins, ignored_themes, is_ignorePluginUpdates, is_ignoreThemeUpdates, is_ignoreCoreUpdates FROM %i WHERE suspended = 0 ORDER BY name', $wpdb->prefix . 'mainwp_wp' ) );
 		return is_array( $rows ) ? $rows : array();
+	}
+
+	/**
+	 * Plugins and themes ignored for every site in MainWP › Updates › Ignored.
+	 *
+	 * @return array{plugins: array, themes: array}
+	 */
+	protected function ignored_everywhere() {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- see site().
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT ignored_plugins, ignored_themes FROM %i', $wpdb->prefix . 'mainwp_users' ) );
+		$out  = array(
+			'plugins' => array(),
+			'themes'  => array(),
+		);
+		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+			$plugins        = json_decode( (string) $row->ignored_plugins, true );
+			$themes         = json_decode( (string) $row->ignored_themes, true );
+			$out['plugins'] = array_merge( $out['plugins'], is_array( $plugins ) ? $plugins : array() );
+			$out['themes']  = array_merge( $out['themes'], is_array( $themes ) ? $themes : array() );
+		}
+		return $out;
+	}
+
+	/**
+	 * Drops updates MainWP was told to ignore, for this site or everywhere.
+	 *
+	 * @param array  $updates Slug => update info.
+	 * @param string $own     The site's own ignored list (JSON).
+	 * @param array  $global  Ignored everywhere.
+	 * @return array
+	 */
+	protected function not_ignored( array $updates, $own, array $global ) {
+		$own = json_decode( (string) $own, true );
+		$own = is_array( $own ) ? $own : array();
+		return array_diff_key( $updates, $own, $global );
 	}
 
 	/**
@@ -224,8 +260,9 @@ class Beepo_MainWP extends Beepo_Integration {
 		} catch ( \Throwable $e ) {
 			return $importance;
 		}
-		$site = $monitor && ! empty( $monitor->wpid ) ? $this->site( (int) $monitor->wpid ) : null;
-		if ( ! $site ) {
+		// Sub-page monitors would read as the whole site going down; only the site's main monitor sends.
+		$site = $monitor && ! empty( $monitor->wpid ) && empty( $monitor->issub ) ? $this->site( (int) $monitor->wpid ) : null;
+		if ( ! $site || ! empty( $site->suspended ) ) {
 			return $importance;
 		}
 		$status = (int) $heartbeat['status'];
@@ -440,12 +477,15 @@ class Beepo_MainWP extends Beepo_Integration {
 			'themes'  => 0,
 			'core'    => 0,
 		);
+		$ignored = $this->ignored_everywhere();
 		foreach ( $this->sites() as $site ) {
 			$plugins = json_decode( (string) $site->plugin_upgrades, true );
 			$themes  = json_decode( (string) $site->theme_upgrades, true );
-			$plugins = is_array( $plugins ) ? $plugins : array();
-			$themes  = is_array( $themes ) ? $themes : array();
-			$core    = $this->core_update( (int) $site->id );
+			// Updates ignored in MainWP (per site, everywhere, or all of a kind on a site) are left out,
+			// so Update all never touches what the agency held back.
+			$plugins = is_array( $plugins ) && empty( $site->is_ignorePluginUpdates ) ? $this->not_ignored( $plugins, $site->ignored_plugins, $ignored['plugins'] ) : array();
+			$themes  = is_array( $themes ) && empty( $site->is_ignoreThemeUpdates ) ? $this->not_ignored( $themes, $site->ignored_themes, $ignored['themes'] ) : array();
+			$core    = empty( $site->is_ignoreCoreUpdates ) ? $this->core_update( (int) $site->id ) : array();
 			if ( ! $plugins && ! $themes && ! $core ) {
 				continue;
 			}
@@ -580,7 +620,12 @@ class Beepo_MainWP extends Beepo_Integration {
 			wp_set_current_user( (int) $user_id );
 		}
 		if ( ! class_exists( '\\MainWP\\Dashboard\\MainWP_Updates_Handler' ) ) {
+			delete_transient( self::UPDATE_JOB );
 			return;
+		}
+		// Many sites take a while; WP-Cron's usual limit would stop it halfway.
+		if ( function_exists( 'set_time_limit' ) ) {
+			set_time_limit( 0 ); // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged -- a long background job.
 		}
 		$ok     = array();
 		$failed = array();
