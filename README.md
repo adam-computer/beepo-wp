@@ -2,6 +2,16 @@
 
 Phone alerts for WordPress and WooCommerce sites, sent to a [Beepo](https://beepo.dev) chat. The wordpress.org listing text lives in `readme.txt`.
 
+## Install with Composer
+
+For Bedrock or other Composer-managed sites. From Packagist (every tag here):
+
+```sh
+composer require beepo/beepo-wp
+```
+
+Once the plugin is on wordpress.org it is also on [WP Packages](https://wp-packages.org) and [WPackagist](https://wpackagist.org) with no extra step: `composer require wp-plugin/beepo` or `composer require wpackagist-plugin/beepo`. All three install to `wp-content/plugins/beepo` (or `web/app/plugins/beepo` on Bedrock).
+
 ## How it works
 
 1. A WordPress or plugin hook fires (new order, form entry, comment, PHP crash…).
@@ -36,4 +46,4 @@ Tested on WordPress 7.2, WooCommerce 11.4.1 and Contact Form 7 6.2.6 (PHP 8.3, M
 
 ## Release
 
-Push a version tag (`0.1.0`) and `.github/workflows/deploy.yml` publishes to wordpress.org's SVN. Bump the version in `beepo.php` (header and `BEEPO_VERSION`) and `readme.txt` (Stable tag, Changelog) first.
+Push a version tag (`0.1.0`) and `.github/workflows/deploy.yml` publishes to wordpress.org's SVN. Bump the version in `beepo.php` (header and `BEEPO_VERSION`) and `readme.txt` (Stable tag, Changelog) first. Packagist picks up every tag on its own, through its GitHub hook.

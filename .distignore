@@ -5,3 +5,5 @@
 /README.md
 /tests
 /.wordpress-org
+/composer.json
+/.gitattributes
