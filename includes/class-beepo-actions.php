@@ -20,6 +20,38 @@ class Beepo_Actions {
 	 */
 	public static function init() {
 		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
+		add_filter( 'beepo_action_handlers', array( __CLASS__, 'test_handler' ) );
+	}
+
+	/**
+	 * The test card's button: proves a tap gets from Beepo back to this site.
+	 *
+	 * @param array $handlers Handlers by button id.
+	 * @return array
+	 */
+	public static function test_handler( $handlers ) {
+		$handlers['beepo.test'] = array( __CLASS__, 'test_press' );
+		return $handlers;
+	}
+
+	/**
+	 * Remembers the tap, for the settings page.
+	 *
+	 * @param array  $payload Button payload.
+	 * @param string $who     Who pressed.
+	 * @return string
+	 */
+	public static function test_press( $payload, $who ) {
+		update_option(
+			'beepo_button_test',
+			array(
+				'time' => time(),
+				'who'  => $who,
+			),
+			false
+		);
+		/* translators: %s: site name */
+		return sprintf( __( 'Buttons work: %s got your tap.', 'beepo' ), wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ) );
 	}
 
 	/**
