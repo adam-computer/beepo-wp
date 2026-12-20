@@ -32,6 +32,7 @@ class Beepo_Admin {
 		add_action( 'admin_post_beepo_save', array( __CLASS__, 'save' ) );
 		add_action( 'admin_post_beepo_test', array( __CLASS__, 'test' ) );
 		add_action( 'admin_post_beepo_checkin_test', array( __CLASS__, 'checkin_test' ) );
+		add_action( 'admin_post_beepo_downtime', array( __CLASS__, 'downtime' ) );
 		add_action( 'admin_post_beepo_connect', array( __CLASS__, 'connect' ) );
 		add_action( 'admin_post_beepo_connected', array( __CLASS__, 'connected' ) );
 		add_action( 'admin_post_beepo_pair', array( __CLASS__, 'pair' ) );
@@ -41,7 +42,19 @@ class Beepo_Admin {
 		add_action( 'admin_notices', array( __CLASS__, 'copy_notice' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'connect_notice' ) );
 		add_action( 'wp_ajax_beepo_dismiss', array( __CLASS__, 'dismiss' ) );
+		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( BEEPO_FILE ), array( __CLASS__, 'links' ) );
+	}
+
+	/**
+	 * The settings page's stylesheet, on that page only.
+	 *
+	 * @param string $hook Admin page hook.
+	 */
+	public static function assets( $hook ) {
+		if ( 'settings_page_' . self::SLUG === $hook ) {
+			wp_enqueue_style( 'beepo-admin', plugins_url( 'assets/admin.css', BEEPO_FILE ), array(), BEEPO_VERSION );
+		}
 	}
 
 	/**
@@ -86,10 +99,8 @@ class Beepo_Admin {
 			esc_url( self::page_url() ),
 			esc_html__( 'Connect Beepo', 'beepo' )
 		);
-		$nonce = wp_create_nonce( 'beepo_dismiss' );
-		wp_print_inline_script_tag(
-			'document.addEventListener("click",function(e){if(e.target.closest(".beepo-connect-notice .notice-dismiss")){fetch(ajaxurl,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"action=beepo_dismiss&_wpnonce=' . esc_js( $nonce ) . '"});}});'
-		);
+		wp_enqueue_script( 'beepo-notice', plugins_url( 'assets/notice.js', BEEPO_FILE ), array(), BEEPO_VERSION, true );
+		wp_localize_script( 'beepo-notice', 'beepoNotice', array( 'nonce' => wp_create_nonce( 'beepo_dismiss' ) ) );
 	}
 
 	/**
@@ -205,6 +216,8 @@ class Beepo_Admin {
 			array(
 				'events'           => $events,
 				'checkin_url'      => $checkin,
+				// Pasting another URL under Advanced makes it a check-in of your own.
+				'checkin_auto'     => Beepo_Settings::get( 'checkin_auto' ) && Beepo_Settings::get( 'checkin_url' ) === $checkin,
 				'customer_details' => ! empty( $_POST['customer_details'] ),
 				'form_fields'      => ! empty( $_POST['form_fields'] ),
 				'order_min_total'  => isset( $_POST['order_min_total'] ) ? max( 0, (float) sanitize_text_field( wp_unslash( $_POST['order_min_total'] ) ) ) : 0,
@@ -423,6 +436,152 @@ class Beepo_Admin {
 		}
 		Beepo_Settings::forget_keys();
 		self::back( array( 'beepo_disconnected' => 1 ) );
+	}
+
+	/**
+	 * The "Downtime alerts" part of the Connected box.
+	 *
+	 * @param array $settings Settings.
+	 */
+	private static function downtime_box( array $settings ) {
+		if ( '' !== Beepo_Settings::copy_of() ) {
+			return;
+		}
+		$state = isset( $_GET['beepo_downtime'] ) ? sanitize_key( $_GET['beepo_downtime'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$url   = (string) $settings['checkin_url'];
+		$auto  = $url && ! empty( $settings['checkin_auto'] );
+		$beat  = get_option( 'beepo_heartbeat' );
+		$ctest = get_transient( 'beepo_checkin_test' );
+		?>
+		<div class="beepo-downtime">
+			<h3><?php esc_html_e( 'Downtime alerts', 'beepo' ); ?></h3>
+			<?php if ( 'failed' === $state ) : ?>
+				<p class="beepo-bad">
+					<?php
+					/* translators: %s: reason */
+					printf( esc_html__( '✗ That didn’t work: %s', 'beepo' ), esc_html( (string) get_transient( 'beepo_downtime_error' ) ) );
+					?>
+				</p>
+			<?php endif; ?>
+			<?php if ( $url ) : ?>
+				<p class="beepo-ok">
+					<?php
+					echo esc_html(
+						$auto
+							? __( '✓ On. The site checks in with Beepo every 5 minutes, and you get a card when it misses 10 minutes.', 'beepo' )
+							: __( '✓ On, with the check-in URL under Advanced.', 'beepo' )
+					);
+					?>
+				</p>
+				<?php if ( is_array( $beat ) ) : ?>
+					<p class="description">
+						<?php
+						printf(
+							/* translators: 1: time ago, 2: ok or failed */
+							esc_html__( 'Last check-in %1$s ago: %2$s.', 'beepo' ),
+							esc_html( human_time_diff( (int) $beat['time'] ) ),
+							$beat['ok'] ? esc_html__( 'OK', 'beepo' ) : esc_html__( 'failed', 'beepo' )
+						);
+						?>
+					</p>
+				<?php endif; ?>
+				<p>
+					<button type="submit" form="beepo-checkin-test-form" class="button"><?php esc_html_e( 'Send a test alert', 'beepo' ); ?></button>
+					<?php if ( $auto ) : ?>
+						<button type="submit" form="beepo-downtime-off" class="button-link"><?php esc_html_e( 'Turn off', 'beepo' ); ?></button>
+					<?php endif; ?>
+				</p>
+				<?php if ( is_array( $ctest ) && $ctest['time'] > time() - 10 * MINUTE_IN_SECONDS ) : ?>
+					<p class="<?php echo $ctest['ok'] ? 'beepo-ok' : 'beepo-bad'; ?>">
+						<?php
+						if ( $ctest['ok'] ) {
+							esc_html_e( '✓ Test alert sent: a “failed” card, then a “back up” card. Check your phone.', 'beepo' );
+						} else {
+							/* translators: %s: error */
+							printf( esc_html__( '✗ The test alert wasn’t sent: %s', 'beepo' ), esc_html( $ctest['error'] ? $ctest['error'] : __( 'no answer from Beepo', 'beepo' ) ) );
+						}
+						?>
+					</p>
+				<?php endif; ?>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" id="beepo-downtime-off">
+					<input type="hidden" name="action" value="beepo_downtime">
+					<input type="hidden" name="on" value="">
+					<?php wp_nonce_field( 'beepo_downtime' ); ?>
+				</form>
+			<?php else : ?>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+					<input type="hidden" name="action" value="beepo_downtime">
+					<input type="hidden" name="on" value="1">
+					<?php wp_nonce_field( 'beepo_downtime' ); ?>
+					<?php submit_button( __( 'Tell me if this site goes down', 'beepo' ), 'secondary', 'beepo_downtime_on', false ); ?>
+				</form>
+				<p class="description"><?php esc_html_e( 'The site checks in with Beepo every 5 minutes. If it misses 10 minutes, because the site is down or its scheduled tasks stopped, you get a card. WP-Cron only runs when someone visits, so on a quiet site add a real cron job for wp-cron.php.', 'beepo' ); ?></p>
+			<?php endif; ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * "Tell me if this site goes down": Beepo makes a check-in for this site (every 5 minutes, alert after
+	 * 10 minutes without a ping) and the site starts pinging it. Off deletes it in Beepo.
+	 */
+	public static function downtime() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You can’t do that.', 'beepo' ) );
+		}
+		check_admin_referer( 'beepo_downtime' );
+		$on    = ! empty( $_POST['on'] );
+		$token = Beepo_Settings::token();
+		if ( '' === $token || '' !== Beepo_Settings::copy_of() ) {
+			self::back( array() );
+		}
+		$response = wp_remote_post(
+			Beepo_Settings::api_url() . '/v1/connect/wordpress/checkin',
+			array(
+				'timeout' => 10,
+				'headers' => array(
+					'Authorization' => 'Bearer ' . $token,
+					'Content-Type'  => 'application/json',
+				),
+				'body'    => wp_json_encode(
+					array(
+						'on'   => $on,
+						'site' => home_url( '/' ),
+						'name' => wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
+					)
+				),
+			)
+		);
+		$code = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
+		$body = is_wp_error( $response ) ? null : json_decode( (string) wp_remote_retrieve_body( $response ), true );
+		if ( 200 !== $code || ! is_array( $body ) ) {
+			$why = is_wp_error( $response ) ? $response->get_error_message() : ( is_array( $body ) && ! empty( $body['error'] ) ? (string) $body['error'] : 'HTTP ' . $code );
+			set_transient( 'beepo_downtime_error', $why, 5 * MINUTE_IN_SECONDS );
+			self::back( array( 'beepo_downtime' => 'failed' ) );
+		}
+		if ( ! $on ) {
+			Beepo_Settings::update(
+				array(
+					'checkin_url'  => '',
+					'checkin_auto' => false,
+				)
+			);
+			delete_option( 'beepo_heartbeat' );
+			self::back( array( 'beepo_downtime' => 'off' ) );
+		}
+		$url = isset( $body['checkin']['url'] ) ? (string) $body['checkin']['url'] : '';
+		if ( ! Beepo_Heartbeat::valid_url( $url ) ) {
+			set_transient( 'beepo_downtime_error', __( 'Beepo answered without a check-in address.', 'beepo' ), 5 * MINUTE_IN_SECONDS );
+			self::back( array( 'beepo_downtime' => 'failed' ) );
+		}
+		Beepo_Settings::update(
+			array(
+				'checkin_url'  => $url,
+				'checkin_auto' => true,
+			)
+		);
+		Beepo_Heartbeat::ping();
+		self::back( array( 'beepo_downtime' => 'on' ) );
 	}
 
 	/**
@@ -650,6 +809,7 @@ class Beepo_Admin {
 							</p>
 						<?php endif; ?>
 					<?php endif; ?>
+					<?php self::downtime_box( $settings ); ?>
 					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="beepo-disconnect">
 						<input type="hidden" name="action" value="beepo_disconnect">
 						<?php wp_nonce_field( 'beepo_disconnect' ); ?>
@@ -952,29 +1112,6 @@ class Beepo_Admin {
 				</table>
 			<?php endif; ?>
 		</div>
-		<style>
-			.beepo-settings .beepo-events { max-width: 820px; margin-bottom: 8px; }
-			.beepo-settings .beepo-events td { vertical-align: middle; }
-			.beepo-settings .beepo-priority { width: 160px; text-align: right; }
-			.beepo-settings .beepo-off { opacity: .55; }
-			.beepo-settings .beepo-ok { color: #00733b; }
-			.beepo-settings .beepo-bad { color: #b32d2e; }
-			.beepo-settings .beepo-card { background: #fff; border: 1px solid #c3c4c7; border-left: 4px solid #00a32a; padding: 4px 20px 14px; max-width: 780px; margin: 16px 0; }
-			.beepo-settings .beepo-test { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 12px 0 4px; }
-			.beepo-settings .beepo-steps { max-width: 780px; margin-left: 1.4em; }
-			.beepo-settings .beepo-connect { border-left-color: #2271b1; }
-			.beepo-settings .beepo-connect .button.hero { font-size: 15px; padding: 6px 20px; min-height: 40px; }
-			.beepo-settings .beepo-pair { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border-top: 1px solid #f0f0f1; margin-top: 14px; padding-top: 14px; }
-			.beepo-settings .beepo-pair input.code { width: 130px; text-transform: uppercase; }
-			.beepo-settings .beepo-advanced { margin: 18px 0 8px; max-width: 980px; }
-			.beepo-settings .beepo-copy { border-left: 4px solid #dba617; }
-			.beepo-settings .beepo-copy-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 4px; }
-			.beepo-settings .beepo-advanced summary { cursor: pointer; font-weight: 600; font-size: 14px; }
-			.beepo-settings .beepo-disconnect { margin-top: 8px; }
-			.beepo-settings .beepo-disconnect .button-link { color: #b32d2e; }
-			.beepo-settings .beepo-steps li { margin-bottom: 14px; line-height: 2; }
-			.beepo-settings .beepo-steps .button { margin-left: 6px; }
-		</style>
 		<?php
 	}
 }

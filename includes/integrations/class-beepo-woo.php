@@ -8,7 +8,7 @@
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Orders, failed payments, refunds, stock, reviews and failed subscription renewals.
+ * Orders, failed payments, refunds, stock, reviews, failed subscription renewals and a daily summary.
  */
 class Beepo_Woo extends Beepo_Integration {
 
@@ -16,6 +16,9 @@ class Beepo_Woo extends Beepo_Integration {
 	const FROM = array( 'pending', 'failed', 'checkout-draft', 'draft' );
 	/** Statuses that make it a real order. */
 	const TO = array( 'processing', 'on-hold', 'completed' );
+
+	/** Cron hook for the daily sales summary. */
+	const SUMMARY_HOOK = 'beepo_daily_summary';
 
 	/**
 	 * Id.
@@ -74,6 +77,12 @@ class Beepo_Woo extends Beepo_Integration {
 				'priority' => 'low',
 			),
 		);
+		$events['shop.daily_summary'] = array(
+			'label'    => __( 'Daily sales summary', 'beepo' ),
+			'help'     => __( 'One card at 9 PM with today’s orders, revenue and best seller.', 'beepo' ),
+			'on'       => false,
+			'priority' => 'low',
+		);
 		if ( class_exists( 'WC_Subscriptions' ) || function_exists( 'wcs_get_subscription' ) ) {
 			$events['subscription.renewal_failed'] = array(
 				'label'    => __( 'Subscription renewal failed', 'beepo' ),
@@ -113,6 +122,95 @@ class Beepo_Woo extends Beepo_Integration {
 		add_action( 'comment_post', array( $this, 'review' ), 20, 3 );
 		add_action( 'woocommerce_subscription_renewal_payment_failed', array( $this, 'renewal_failed' ), 20, 2 );
 		add_filter( 'beepo_action_handlers', array( $this, 'handlers' ) );
+		add_action( 'init', array( $this, 'schedule_summary' ) );
+		add_action( self::SUMMARY_HOOK, array( $this, 'daily_summary' ) );
+	}
+
+	/**
+	 * Schedules the summary for 9 PM site time, when it is switched on.
+	 */
+	public function schedule_summary() {
+		$next = wp_next_scheduled( self::SUMMARY_HOOK );
+		if ( ! $this->on( 'shop.daily_summary' ) ) {
+			if ( $next ) {
+				wp_clear_scheduled_hook( self::SUMMARY_HOOK );
+			}
+			return;
+		}
+		if ( ! $next ) {
+			$at = new DateTimeImmutable( 'today 21:00', wp_timezone() );
+			if ( $at->getTimestamp() <= time() ) {
+				$at = $at->modify( '+1 day' );
+			}
+			wp_schedule_event( $at->getTimestamp(), 'daily', self::SUMMARY_HOOK );
+		}
+	}
+
+	/**
+	 * Today's orders, revenue and best seller, in one card.
+	 */
+	public function daily_summary() {
+		if ( ! $this->on( 'shop.daily_summary' ) ) {
+			return;
+		}
+		$start    = new DateTimeImmutable( 'today', wp_timezone() );
+		$currency = get_woocommerce_currency();
+		$orders   = wc_get_orders(
+			array(
+				'type'         => 'shop_order',
+				'status'       => array_map( fn( $s ) => 'wc-' . $s, wc_get_is_paid_statuses() ),
+				'date_created' => '>=' . $start->getTimestamp(),
+				'limit'        => 2000,
+			)
+		);
+		$count   = 0;
+		$revenue = 0.0;
+		$sold    = array();
+		foreach ( $orders as $order ) {
+			if ( ! $order instanceof WC_Order || $order->get_currency() !== $currency ) {
+				continue;
+			}
+			++$count;
+			$revenue += (float) $order->get_total() - (float) $order->get_total_refunded();
+			foreach ( $order->get_items() as $item ) {
+				$name          = $item->get_name();
+				$sold[ $name ] = ( $sold[ $name ] ?? 0 ) + (int) $item->get_quantity();
+			}
+		}
+		arsort( $sold );
+		$best  = array_key_first( $sold );
+		$lines = array();
+		if ( $best ) {
+			/* translators: 1: product, 2: quantity */
+			$lines[] = sprintf( __( 'Best seller: %1$s (%2$d sold)', 'beepo' ), $best, $sold[ $best ] );
+		}
+		if ( $count ) {
+			/* translators: %s: average order value */
+			$lines[] = sprintf( __( 'Average order: %s', 'beepo' ), $this->money( $revenue / $count, $currency ) );
+		}
+		Beepo_Events::emit(
+			'shop.daily_summary',
+			array(
+				'title'      => $count
+					? sprintf(
+						/* translators: 1: number of orders, 2: revenue */
+						_n( 'Today: %1$d order · %2$s', 'Today: %1$d orders · %2$s', $count, 'beepo' ),
+						$count,
+						$this->money( $revenue, $currency )
+					)
+					: __( 'Today: no orders', 'beepo' ),
+				'message'    => implode( "\n", $lines ),
+				'group'      => 'daily-summary',
+				'dedupe_key' => 'daily-summary-' . $start->format( 'Ymd' ),
+				'url'        => admin_url( 'admin.php?page=wc-admin' ),
+				'data'       => array(
+					'date'     => $start->format( 'Y-m-d' ),
+					'orders'   => $count,
+					'revenue'  => round( $revenue, 2 ),
+					'currency' => $currency,
+				),
+			)
+		);
 	}
 
 	/**
