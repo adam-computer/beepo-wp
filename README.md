@@ -21,6 +21,16 @@ WordPress open on another device? In the Beepo app, go to **Add a source › A W
 
 Needs WordPress 6.5 or later and PHP 7.4 or later. Buttons need the site on a public `https` address, because Beepo calls the site when one is pressed.
 
+### Many client sites (agencies)
+
+Pressing Connect on 40 sites is no fun. In the Beepo app, go to **Add a source › A WordPress site › Many client sites** and make an agency key (`beepo_wpk_…`). Put it on every site in one of three ways:
+
+- `define( 'BEEPO_CONNECT_KEY', 'beepo_wpk_…' );` in `wp-config.php`
+- a code snippet run on all sites from ManageWP or MainWP: `update_option( 'beepo_connect_key', 'beepo_wpk_…', false );`
+- **Download key plugin** in Beepo, then bulk-install it next to Beepo from your dashboard. It hands over the key and turns itself off.
+
+Each site then joins the key's chat by itself within a few minutes, with its own token and signing secret, so Disconnect and the staging-copy check work per site. A site that is already connected can't be taken over with a key. Revoking the key stops new sites from joining; joined sites keep working.
+
 ### Install with Composer
 
 For Bedrock or other Composer-managed sites, from Packagist (every tag here):
@@ -43,13 +53,14 @@ Each event has its own switch and priority (Low, Normal or High).
 | Content | Comments waiting for approval, posts submitted for review, new users | Approve, Spam, Publish |
 | Site health | PHP fatal errors, emails that fail to send, failed and waiting updates, disk almost full, stuck WP-Cron tasks, SSL certificate running out | |
 | Security | New administrators, bursts of failed logins, plugins activated or deleted, an administrator signing in from a new device | Log them out |
+| MainWP (on the Dashboard site) | Client sites down and back up (MainWP uptime checks), failed syncs, failed updates, a daily list of updates waiting across all sites, what Update all did | Update all plugins |
 | Downtime | One click makes a Beepo check-in. Miss 10 minutes and you get a card | |
 
 **Ring mode** makes new orders ring through Focus and repeat every minute (up to 5 times) until someone opens the chat or taps **Accept**: made for restaurants and pickup shops.
 
 ## Privacy
 
-Nothing is sent until you press **Connect to Beepo**. Customer names and emails, and what people typed into forms, are only sent when you turn on **Customer details** or **Form fields**. A staging copy of the site sends nothing until you say whether it's a copy or the site moved. Every outgoing request is listed under *External services* in [`readme.txt`](readme.txt). See Beepo's [privacy policy](https://beepo.dev/privacy) and [terms](https://beepo.dev/terms).
+Nothing is sent until you press **Connect to Beepo** or give the site an agency key. Customer names and emails, and what people typed into forms, are only sent when you turn on **Customer details** or **Form fields**. A staging copy of the site sends nothing until you say whether it's a copy or the site moved. Every outgoing request is listed under *External services* in [`readme.txt`](readme.txt). See Beepo's [privacy policy](https://beepo.dev/privacy) and [terms](https://beepo.dev/terms).
 
 ## For developers
 
