@@ -53,6 +53,12 @@ class Beepo_Security extends Beepo_Integration {
 				'on'       => true,
 				'priority' => 'normal',
 			),
+			'security.admin_login'      => array(
+				'label'    => __( 'Administrator signed in from a new device', 'beepo' ),
+				'help'     => __( 'A browser or computer this administrator hasn’t used here before, with a Log them out button.', 'beepo' ),
+				'on'       => true,
+				'priority' => 'normal',
+			),
 			'security.plugin_activated' => array(
 				'label'    => __( 'Plugin activated', 'beepo' ),
 				'on'       => true,
@@ -74,6 +80,8 @@ class Beepo_Security extends Beepo_Integration {
 		add_action( 'set_user_role', array( $this, 'role_set' ), 20, 3 );
 		add_action( 'add_user_role', array( $this, 'role_added' ), 20, 2 );
 		add_action( 'wp_login_failed', array( $this, 'login_failed' ) );
+		add_action( 'wp_login', array( $this, 'logged_in' ), 10, 2 );
+		add_filter( 'beepo_action_handlers', array( $this, 'handlers' ) );
 		add_action( 'activated_plugin', array( $this, 'plugin_activated' ) );
 		add_action( 'deleted_plugin', array( $this, 'plugin_deleted' ), 10, 2 );
 	}
@@ -199,6 +207,138 @@ class Beepo_Security extends Beepo_Integration {
 				),
 			)
 		);
+	}
+
+	/** Devices remembered per administrator. */
+	const KNOWN_DEVICES = 20;
+
+	/**
+	 * An administrator signed in: a card when it's from a browser and system they haven't used here.
+	 * The first sign-in after installing only learns the device.
+	 *
+	 * @param string  $login User login.
+	 * @param WP_User $user  User.
+	 */
+	public function logged_in( $login, $user ) {
+		if ( ! $user instanceof WP_User || ! user_can( $user, 'manage_options' ) || ! $this->on( 'security.admin_login' ) ) {
+			return;
+		}
+		$agent  = isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '';
+		$device = self::device( $agent );
+		$key    = self::device( $agent, true );
+		$known  = get_user_meta( $user->ID, 'beepo_devices', true );
+		$known  = is_array( $known ) ? $known : array();
+		$first  = ! $known;
+		$new    = ! isset( $known[ $key ] );
+		$known[ $key ] = time();
+		arsort( $known );
+		update_user_meta( $user->ID, 'beepo_devices', array_slice( $known, 0, self::KNOWN_DEVICES, true ) );
+		if ( $first || ! $new ) {
+			return;
+		}
+		$ip      = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+		$country = isset( $_SERVER['HTTP_CF_IPCOUNTRY'] ) ? strtoupper( substr( sanitize_key( wp_unslash( $_SERVER['HTTP_CF_IPCOUNTRY'] ) ), 0, 2 ) ) : '';
+		$where   = trim( $ip . ( $country && 'XX' !== $country ? ' (' . $country . ')' : '' ) );
+		Beepo_Events::emit(
+			'security.admin_login',
+			array(
+				/* translators: 1: username, 2: device like Chrome on Windows */
+				'title'      => sprintf( __( '%1$s signed in on %2$s', 'beepo' ), $user->user_login, $device ),
+				'message'    => $where
+					/* translators: %s: IP address and country */
+					? sprintf( __( 'A device this administrator hasn’t used here before. From %s.', 'beepo' ), $where )
+					: __( 'A device this administrator hasn’t used here before.', 'beepo' ),
+				'status'     => 'warning',
+				'dedupe_key' => 'admin-login-' . $user->ID . '-' . md5( $device ) . '-' . gmdate( 'YmdH' ),
+				'url'        => admin_url( 'user-edit.php?user_id=' . $user->ID ),
+				'actions'    => Beepo_Events::buttons(
+					array( Beepo_Events::button( 'security.logout', __( 'Log them out', 'beepo' ), array( 'user' => (int) $user->ID ), 'danger' ) )
+				),
+				'data'       => array(
+					'user_id' => (int) $user->ID,
+					'login'   => $user->user_login,
+					'device'  => $device,
+					'ip'      => $ip,
+					'country' => $country,
+				),
+			)
+		);
+	}
+
+	/**
+	 * "Chrome on Windows" from a user agent. Versions are left out, so updates don't count as new devices.
+	 *
+	 * @param string $agent User agent.
+	 * @param bool   $key   The untranslated key to remember it by, instead of the label.
+	 * @return string
+	 */
+	public static function device( $agent, $key = false ) {
+		$browsers = array(
+			'Edge'    => '/Edg(e|A|iOS)?\//',
+			'Opera'   => '/OPR\/|Opera/',
+			'Firefox' => '/Firefox\/|FxiOS/',
+			'Chrome'  => '/Chrome\/|CriOS/',
+			'Safari'  => '/Safari\//',
+		);
+		$systems  = array(
+			'iPhone'    => '/iPhone/',
+			'iPad'      => '/iPad/',
+			'Android'   => '/Android/',
+			'Windows'   => '/Windows/',
+			'Mac'       => '/Macintosh|Mac OS X/',
+			'ChromeOS'  => '/CrOS/',
+			'Linux'     => '/Linux/',
+		);
+		$browser  = '';
+		foreach ( $browsers as $name => $re ) {
+			if ( preg_match( $re, $agent ) ) {
+				$browser = $name;
+				break;
+			}
+		}
+		$system = '';
+		foreach ( $systems as $name => $re ) {
+			if ( preg_match( $re, $agent ) ) {
+				$system = $name;
+				break;
+			}
+		}
+		if ( $key ) {
+			return $browser || $system ? $browser . '|' . $system : 'ua:' . md5( $agent );
+		}
+		if ( ! $browser && ! $system ) {
+			/* translators: shown when the browser isn't recognised */
+			return '' === $agent ? __( 'an unknown device', 'beepo' ) : mb_substr( $agent, 0, 40 );
+		}
+		if ( ! $browser || ! $system ) {
+			return $browser . $system;
+		}
+		/* translators: 1: browser, 2: operating system */
+		return sprintf( __( '%1$s on %2$s', 'beepo' ), $browser, $system );
+	}
+
+	/**
+	 * Log them out: ends every session of that user, on every device.
+	 *
+	 * @param array $handlers Handlers.
+	 * @return array
+	 */
+	public function handlers( $handlers ) {
+		$handlers['security.logout'] = function ( $payload, $who ) {
+			$user = get_userdata( (int) ( $payload['user'] ?? 0 ) );
+			if ( ! $user ) {
+				return new WP_Error( 'gone', __( 'That user no longer exists.', 'beepo' ) );
+			}
+			if ( ! current_user_can( 'edit_user', $user->ID ) ) {
+				return new WP_Error( 'cap', __( 'The plugin’s user can’t edit that user.', 'beepo' ) );
+			}
+			WP_Session_Tokens::get_instance( $user->ID )->destroy_all();
+			/* translators: 1: username, 2: person who pressed */
+			update_user_meta( $user->ID, 'beepo_logged_out', sprintf( __( '%1$s was logged out from Beepo by %2$s', 'beepo' ), $user->user_login, $who ) );
+			/* translators: %s: username */
+			return sprintf( __( '%s is logged out everywhere. Change their password if it wasn’t them.', 'beepo' ), $user->user_login );
+		};
+		return $handlers;
 	}
 
 	/**

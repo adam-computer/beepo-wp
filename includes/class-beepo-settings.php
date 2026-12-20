@@ -30,6 +30,7 @@ class Beepo_Settings {
 			array(
 				'events'           => array(),
 				'checkin_url'      => '',
+				'checkin_auto'     => false,
 				'customer_details' => false,
 				'form_fields'      => false,
 				'order_min_total'  => 0,
@@ -137,6 +138,16 @@ class Beepo_Settings {
 		delete_transient( 'beepo_me' );
 		delete_transient( 'beepo_test_result' );
 		delete_option( 'beepo_button_test' );
+		// Beepo deletes the check-in it made for this site when the keys stop working.
+		if ( self::get( 'checkin_auto' ) ) {
+			self::update(
+				array(
+					'checkin_url'  => '',
+					'checkin_auto' => false,
+				)
+			);
+			delete_option( 'beepo_heartbeat' );
+		}
 	}
 
 	/**
