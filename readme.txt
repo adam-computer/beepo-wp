@@ -71,9 +71,11 @@ This plugin sends data to Beepo (https://beepo.dev), a service run by the plugin
 Beepo's terms: https://beepo.dev/terms
 Beepo's privacy policy: https://beepo.dev/privacy
 
+The plugin's source code is developed in the open at https://github.com/adam-computer/beepo-wp.
+
 == Installation ==
 
-1. Install and activate this plugin, then open Settings › Beepo.
+1. In Plugins › Add New, search for "Beepo", install it and activate it. Then open Settings › Beepo.
 2. Press Connect to Beepo. Sign in (or make a free account), pick the chat for this site's cards, and you're back in WordPress. No keys to copy.
 3. Tick the events you want and press Save. Then press Send a test card to my phone, and tap its button to check that buttons reach the site.
 

@@ -42,7 +42,19 @@ class Beepo_Admin {
 		add_action( 'admin_notices', array( __CLASS__, 'copy_notice' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'connect_notice' ) );
 		add_action( 'wp_ajax_beepo_dismiss', array( __CLASS__, 'dismiss' ) );
+		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( BEEPO_FILE ), array( __CLASS__, 'links' ) );
+	}
+
+	/**
+	 * The settings page's stylesheet, on that page only.
+	 *
+	 * @param string $hook Admin page hook.
+	 */
+	public static function assets( $hook ) {
+		if ( 'settings_page_' . self::SLUG === $hook ) {
+			wp_enqueue_style( 'beepo-admin', plugins_url( 'assets/admin.css', BEEPO_FILE ), array(), BEEPO_VERSION );
+		}
 	}
 
 	/**
@@ -87,10 +99,8 @@ class Beepo_Admin {
 			esc_url( self::page_url() ),
 			esc_html__( 'Connect Beepo', 'beepo' )
 		);
-		$nonce = wp_create_nonce( 'beepo_dismiss' );
-		wp_print_inline_script_tag(
-			'document.addEventListener("click",function(e){if(e.target.closest(".beepo-connect-notice .notice-dismiss")){fetch(ajaxurl,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"action=beepo_dismiss&_wpnonce=' . esc_js( $nonce ) . '"});}});'
-		);
+		wp_enqueue_script( 'beepo-notice', plugins_url( 'assets/notice.js', BEEPO_FILE ), array(), BEEPO_VERSION, true );
+		wp_localize_script( 'beepo-notice', 'beepoNotice', array( 'nonce' => wp_create_nonce( 'beepo_dismiss' ) ) );
 	}
 
 	/**
@@ -1102,31 +1112,6 @@ class Beepo_Admin {
 				</table>
 			<?php endif; ?>
 		</div>
-		<style>
-			.beepo-settings .beepo-events { max-width: 820px; margin-bottom: 8px; }
-			.beepo-settings .beepo-events td { vertical-align: middle; }
-			.beepo-settings .beepo-priority { width: 160px; text-align: right; }
-			.beepo-settings .beepo-off { opacity: .55; }
-			.beepo-settings .beepo-ok { color: #00733b; }
-			.beepo-settings .beepo-bad { color: #b32d2e; }
-			.beepo-settings .beepo-card { background: #fff; border: 1px solid #c3c4c7; border-left: 4px solid #00a32a; padding: 4px 20px 14px; max-width: 780px; margin: 16px 0; }
-			.beepo-settings .beepo-test { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 12px 0 4px; }
-			.beepo-settings .beepo-steps { max-width: 780px; margin-left: 1.4em; }
-			.beepo-settings .beepo-connect { border-left-color: #2271b1; }
-			.beepo-settings .beepo-connect .button.hero { font-size: 15px; padding: 6px 20px; min-height: 40px; }
-			.beepo-settings .beepo-pair { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border-top: 1px solid #f0f0f1; margin-top: 14px; padding-top: 14px; }
-			.beepo-settings .beepo-pair input.code { width: 130px; text-transform: uppercase; }
-			.beepo-settings .beepo-advanced { margin: 18px 0 8px; max-width: 980px; }
-			.beepo-settings .beepo-copy { border-left: 4px solid #dba617; }
-			.beepo-settings .beepo-copy-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 4px; }
-			.beepo-settings .beepo-advanced summary { cursor: pointer; font-weight: 600; font-size: 14px; }
-			.beepo-settings .beepo-disconnect { margin-top: 8px; }
-			.beepo-settings .beepo-downtime { border-top: 1px solid #dcdcde; margin-top: 14px; padding-top: 4px; }
-			.beepo-settings .beepo-downtime h3 { margin: 10px 0 6px; font-size: 14px; }
-			.beepo-settings .beepo-disconnect .button-link { color: #b32d2e; }
-			.beepo-settings .beepo-steps li { margin-bottom: 14px; line-height: 2; }
-			.beepo-settings .beepo-steps .button { margin-left: 6px; }
-		</style>
 		<?php
 	}
 }

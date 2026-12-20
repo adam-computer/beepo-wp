@@ -1,0 +1,24 @@
+/* Settings › Beepo. */
+.beepo-settings .beepo-events { max-width: 820px; margin-bottom: 8px; }
+.beepo-settings .beepo-events td { vertical-align: middle; }
+.beepo-settings .beepo-priority { width: 160px; text-align: right; }
+.beepo-settings .beepo-off { opacity: .55; }
+.beepo-settings .beepo-ok { color: #00733b; }
+.beepo-settings .beepo-bad { color: #b32d2e; }
+.beepo-settings .beepo-card { background: #fff; border: 1px solid #c3c4c7; border-left: 4px solid #00a32a; padding: 4px 20px 14px; max-width: 780px; margin: 16px 0; }
+.beepo-settings .beepo-test { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 12px 0 4px; }
+.beepo-settings .beepo-steps { max-width: 780px; margin-left: 1.4em; }
+.beepo-settings .beepo-connect { border-left-color: #2271b1; }
+.beepo-settings .beepo-connect .button.hero { font-size: 15px; padding: 6px 20px; min-height: 40px; }
+.beepo-settings .beepo-pair { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border-top: 1px solid #f0f0f1; margin-top: 14px; padding-top: 14px; }
+.beepo-settings .beepo-pair input.code { width: 130px; text-transform: uppercase; }
+.beepo-settings .beepo-advanced { margin: 18px 0 8px; max-width: 980px; }
+.beepo-settings .beepo-copy { border-left: 4px solid #dba617; }
+.beepo-settings .beepo-copy-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 4px; }
+.beepo-settings .beepo-advanced summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.beepo-settings .beepo-disconnect { margin-top: 8px; }
+.beepo-settings .beepo-downtime { border-top: 1px solid #dcdcde; margin-top: 14px; padding-top: 4px; }
+.beepo-settings .beepo-downtime h3 { margin: 10px 0 6px; font-size: 14px; }
+.beepo-settings .beepo-disconnect .button-link { color: #b32d2e; }
+.beepo-settings .beepo-steps li { margin-bottom: 14px; line-height: 2; }
+.beepo-settings .beepo-steps .button { margin-left: 6px; }
