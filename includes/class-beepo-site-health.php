@@ -72,7 +72,7 @@ class Beepo_Site_Health {
 	public static function test_cron() {
 		global $wpdb;
 		$table = Beepo_Queue::table();
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table is the prefix plus a fixed name.
 		$stuck = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE next_at < %d", time() - 15 * MINUTE_IN_SECONDS ) );
 		$ok    = 0 === $stuck;
 		return array(
