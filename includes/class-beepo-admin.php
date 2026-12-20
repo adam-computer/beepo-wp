@@ -1025,7 +1025,7 @@ class Beepo_Admin {
 							<tr>
 								<th scope="row"><?php esc_html_e( 'Ring for new orders', 'beepo' ); ?></th>
 								<td>
-									<label><input type="checkbox" name="order_ring" value="1" <?php checked( $settings['order_ring'] ); ?>> <?php esc_html_e( 'Ring through Focus and repeat every minute (up to 5 times) until someone presses Accept. For restaurants and pickup shops.', 'beepo' ); ?></label>
+									<label><input type="checkbox" name="order_ring" value="1" <?php checked( $settings['order_ring'] ); ?>> <?php esc_html_e( 'Ring through Focus and repeat every minute (up to 5 times) until someone opens the chat or taps Accept. For restaurants and pickup shops.', 'beepo' ); ?></label>
 								</td>
 							</tr>
 						</table>

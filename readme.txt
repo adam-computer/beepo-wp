@@ -47,7 +47,7 @@ What makes it different from an email or a plain push: cards have buttons that a
 * Product reviews, with **Approve** and **Spam** buttons when they wait for approval
 * A daily sales summary at 9 PM: orders, revenue and best seller (optional)
 * New orders (optional, with a minimum total), with a **Mark complete** button
-* Ring mode for restaurants and pickup shops: new orders ring through Focus and repeat every minute until someone presses **Accept**
+* Ring mode for restaurants and pickup shops: new orders ring through Focus and repeat every minute (up to 5 times) until someone opens the chat or taps **Accept**
 * Failed subscription renewals (WooCommerce Subscriptions)
 
 **Bookings**

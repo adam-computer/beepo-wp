@@ -247,7 +247,7 @@ class Beepo_Woo extends Beepo_Integration {
 		$card['dedupe_key'] = 'order-created-' . $order_id;
 		$buttons            = array();
 		if ( $ring ) {
-			// Restaurants and pickup shops: ring through Focus and repeat every minute until someone presses Accept.
+			// Restaurants and pickup shops: ring through Focus and repeat every minute (up to 5 times) until someone opens the chat or taps a button.
 			$card['priority'] = 'high';
 			$card['repeat']   = array(
 				'every' => '1m',

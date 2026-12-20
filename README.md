@@ -45,7 +45,7 @@ Each event has its own switch and priority (Low, Normal or High).
 | Security | New administrators, bursts of failed logins, plugins activated or deleted, an administrator signing in from a new device | Log them out |
 | Downtime | One click makes a Beepo check-in. Miss 10 minutes and you get a card | |
 
-**Ring mode** makes new orders ring through Focus and repeat every minute until someone presses **Accept**: made for restaurants and pickup shops.
+**Ring mode** makes new orders ring through Focus and repeat every minute (up to 5 times) until someone opens the chat or taps **Accept**: made for restaurants and pickup shops.
 
 ## Privacy
 
