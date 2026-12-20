@@ -21,6 +21,16 @@ WordPress open on another device? In the Beepo app, go to **Add a source › A W
 
 Needs WordPress 6.5 or later and PHP 7.4 or later. Buttons need the site on a public `https` address, because Beepo calls the site when one is pressed.
 
+### Install with Composer
+
+For Bedrock or other Composer-managed sites, from Packagist (every tag here):
+
+```sh
+composer require beepo/beepo-wp
+```
+
+Once the plugin is on WordPress.org it is also on [WP Packages](https://wp-packages.org) and [WPackagist](https://wpackagist.org) with no extra step: `composer require wp-plugin/beepo` or `composer require wpackagist-plugin/beepo`. All three install to `wp-content/plugins/beepo` (or `web/app/plugins/beepo` on Bedrock).
+
 ## What it sends
 
 Each event has its own switch and priority (Low, Normal or High).
@@ -127,7 +137,7 @@ Before a pull request, run [Plugin Check](https://wordpress.org/plugins/plugin-c
 
 1. Bump the version in `beepo.php` (the header and `BEEPO_VERSION`) and `readme.txt` (Stable tag and Changelog).
 2. Build the zip from the files `.distignore` doesn't exclude, in a folder named `beepo`, and attach it to a GitHub release tagged `v<version>`.
-3. Once the plugin is approved on WordPress.org, push a tag without the `v` (like `0.3.0`) and `.github/workflows/deploy.yml` publishes it to wordpress.org's SVN. It needs the `SVN_USERNAME` and `SVN_PASSWORD` repo secrets.
+3. Once the plugin is approved on WordPress.org, push a tag without the `v` (like `0.3.0`) and `.github/workflows/deploy.yml` publishes it to wordpress.org's SVN. It needs the `SVN_USERNAME` and `SVN_PASSWORD` repo secrets. Packagist picks up every tag on its own, through its GitHub hook.
 
 ## License
 

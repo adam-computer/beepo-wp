@@ -1,0 +1,25 @@
+{
+    "name": "beepo/beepo-wp",
+    "description": "Phone alerts for your WordPress site: crashes, failed emails, forms, comments, WooCommerce and bookings, with buttons that act on the site.",
+    "type": "wordpress-plugin",
+    "license": "GPL-2.0-or-later",
+    "keywords": ["wordpress", "wordpress-plugin", "notifications", "push notifications", "alerts", "woocommerce", "monitoring"],
+    "homepage": "https://beepo.dev/integrations/wordpress",
+    "support": {
+        "issues": "https://github.com/adam-computer/beepo-wp/issues",
+        "source": "https://github.com/adam-computer/beepo-wp",
+        "docs": "https://docs.beepo.dev"
+    },
+    "require": {
+        "php": ">=7.4",
+        "composer/installers": "^1.0 || ^2.0"
+    },
+    "extra": {
+        "installer-name": "beepo"
+    },
+    "config": {
+        "allow-plugins": {
+            "composer/installers": true
+        }
+    }
+}

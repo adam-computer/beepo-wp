@@ -4,7 +4,7 @@ Tags: notifications, push notifications, alerts, woocommerce, monitoring
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.3.0
+Stable tag: 0.3.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -120,6 +120,9 @@ If WP-Cron is turned off on your site, retries wait for a real cron job. Tools â
 3. The delivery log shows every card the site sent to Beepo.
 
 == Changelog ==
+
+= 0.3.1 =
+* Install with Composer: `composer require beepo/beepo-wp` (Packagist).
 
 = 0.3.0 =
 * Downtime alerts in one click: Tell me if this site goes down makes the check-in in Beepo, with Send a test alert and Turn off.
