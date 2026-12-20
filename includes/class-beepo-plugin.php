@@ -1,0 +1,108 @@
+<?php
+/**
+ * Wires the plugin together.
+ *
+ * @package Beepo
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Bootstrap, activation and cron schedules.
+ */
+class Beepo_Plugin {
+
+	/**
+	 * Integrations that are loaded, keyed by id.
+	 *
+	 * @var Beepo_Integration[]
+	 */
+	private static $integrations = array();
+
+	/**
+	 * Loads every part once all plugins are loaded, so integrations can see WooCommerce and form plugins.
+	 */
+	public static function boot() {
+		add_filter( 'cron_schedules', array( __CLASS__, 'schedules' ) );
+
+		foreach ( self::integrations() as $integration ) {
+			if ( $integration->is_available() ) {
+				$integration->register();
+			}
+		}
+
+		Beepo_Queue::init();
+		Beepo_Actions::init();
+		Beepo_Heartbeat::init();
+		Beepo_Site_Health::init();
+		if ( is_admin() ) {
+			Beepo_Admin::init();
+		}
+		self::ensure_cron();
+	}
+
+	/**
+	 * All integrations, available or not (the settings page lists both).
+	 *
+	 * @return Beepo_Integration[]
+	 */
+	public static function integrations() {
+		// Built on first use: a fatal error during plugin loading needs the event list before boot().
+		if ( ! self::$integrations ) {
+			foreach ( array( new Beepo_Site(), new Beepo_Security(), new Beepo_Content(), new Beepo_Forms(), new Beepo_Woo() ) as $integration ) {
+				self::$integrations[ $integration->id() ] = $integration;
+			}
+		}
+		return self::$integrations;
+	}
+
+	/**
+	 * Adds the one-minute and five-minute schedules.
+	 *
+	 * @param array $schedules Existing schedules.
+	 * @return array
+	 */
+	public static function schedules( $schedules ) {
+		$schedules['beepo_minute']  = array(
+			'interval' => MINUTE_IN_SECONDS,
+			'display'  => __( 'Every minute (Beepo)', 'beepo' ),
+		);
+		$schedules['beepo_5min'] = array(
+			'interval' => 5 * MINUTE_IN_SECONDS,
+			'display'  => __( 'Every 5 minutes (Beepo)', 'beepo' ),
+		);
+		return $schedules;
+	}
+
+	/**
+	 * Schedules the recurring jobs if they are missing.
+	 */
+	public static function ensure_cron() {
+		$jobs = array(
+			'beepo_flush'     => 'beepo_minute',
+			'beepo_heartbeat' => 'beepo_5min',
+			'beepo_daily'     => 'daily',
+		);
+		foreach ( $jobs as $hook => $schedule ) {
+			if ( ! wp_next_scheduled( $hook ) ) {
+				wp_schedule_event( time() + 60, $schedule, $hook );
+			}
+		}
+	}
+
+	/**
+	 * Creates the queue table.
+	 */
+	public static function activate() {
+		Beepo_Queue::install();
+	}
+
+	/**
+	 * Removes scheduled jobs. Settings stay until the plugin is deleted.
+	 */
+	public static function deactivate() {
+		foreach ( array( 'beepo_flush', 'beepo_heartbeat', 'beepo_daily' ) as $hook ) {
+			wp_clear_scheduled_hook( $hook );
+		}
+	}
+}

@@ -1,0 +1,185 @@
+<?php
+/**
+ * Buttons that act on the site.
+ *
+ * @package Beepo
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * When someone presses a button on a card, Beepo POSTs a signed body to
+ * /wp-json/beepo/v1/action. This class checks the signature and runs the matching handler.
+ */
+class Beepo_Actions {
+
+	const MAX_AGE = 300;
+
+	/**
+	 * Registers the REST route.
+	 */
+	public static function init() {
+		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
+	}
+
+	/**
+	 * The route.
+	 */
+	public static function routes() {
+		register_rest_route(
+			'beepo/v1',
+			'/action',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( __CLASS__, 'handle' ),
+				'permission_callback' => array( __CLASS__, 'verify' ),
+			)
+		);
+	}
+
+	/**
+	 * Where buttons point.
+	 *
+	 * @return string
+	 */
+	public static function url() {
+		return rest_url( 'beepo/v1/action' );
+	}
+
+	/**
+	 * Whether cards can carry buttons: a signing secret is saved and the site is reachable on https.
+	 *
+	 * @return bool
+	 */
+	public static function buttons_available() {
+		if ( '' === Beepo_Settings::secret() ) {
+			return false;
+		}
+		$url    = self::url();
+		$host   = (string) wp_parse_url( $url, PHP_URL_HOST );
+		$public = 0 === strpos( $url, 'https://' ) && ! in_array( $host, array( 'localhost', '127.0.0.1' ), true ) && ! preg_match( '/\.(local|test|localhost)$/', $host );
+		/**
+		 * Whether cards get buttons. Beepo only calls public https addresses, so local sites get none.
+		 *
+		 * @param bool $public Whether the REST URL looks public and https.
+		 */
+		return (bool) apply_filters( 'beepo_buttons_available', $public );
+	}
+
+	/**
+	 * Checks x-beepo-signature: t=<unix time>,v1=<hex HMAC-SHA256 of "t.body" with the signing secret>.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return true|WP_Error
+	 */
+	public static function verify( WP_REST_Request $request ) {
+		$secret = Beepo_Settings::secret();
+		if ( '' === $secret ) {
+			return new WP_Error( 'beepo_no_secret', __( 'No signing secret is saved in the Beepo plugin.', 'beepo' ), array( 'status' => 401 ) );
+		}
+		$check = self::check_signature( (string) $request->get_header( 'x-beepo-signature' ), $request->get_body(), $secret, time() );
+		return true === $check ? true : new WP_Error( 'beepo_signature', $check, array( 'status' => 401 ) );
+	}
+
+	/**
+	 * Signature check, kept apart from WordPress so it can be tested on its own.
+	 *
+	 * @param string $header Header value.
+	 * @param string $body   Raw request body.
+	 * @param string $secret Signing secret.
+	 * @param int    $now    Current unix time.
+	 * @return true|string True, or why it failed.
+	 */
+	public static function check_signature( $header, $body, $secret, $now ) {
+		$parts = array();
+		foreach ( explode( ',', $header ) as $piece ) {
+			$kv = explode( '=', trim( $piece ), 2 );
+			if ( 2 === count( $kv ) ) {
+				$parts[ $kv[0] ] = $kv[1];
+			}
+		}
+		if ( empty( $parts['t'] ) || empty( $parts['v1'] ) ) {
+			return 'missing signature';
+		}
+		if ( abs( $now - (int) $parts['t'] ) > self::MAX_AGE ) {
+			return 'signature too old';
+		}
+		$expected = hash_hmac( 'sha256', $parts['t'] . '.' . $body, $secret );
+		return hash_equals( $expected, strtolower( $parts['v1'] ) ) ? true : 'bad signature';
+	}
+
+	/**
+	 * Runs a press.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response
+	 */
+	public static function handle( WP_REST_Request $request ) {
+		$press = json_decode( $request->get_body(), true );
+		if ( ! is_array( $press ) || empty( $press['action_id'] ) ) {
+			return new WP_REST_Response( array( 'error' => 'not a button press' ), 400 );
+		}
+
+		// A press is run once, even if Beepo or a proxy sends it twice.
+		$seen = 'beepo_press_' . md5( (string) ( $press['id'] ?? '' ) );
+		if ( ! empty( $press['id'] ) && get_transient( $seen ) ) {
+			return new WP_REST_Response( array( 'ok' => true, 'message' => __( 'Already done', 'beepo' ) ), 200 );
+		}
+
+		$handlers = self::handlers();
+		$action   = (string) $press['action_id'];
+		if ( ! isset( $handlers[ $action ] ) ) {
+			return new WP_REST_Response( array( 'error' => 'unknown button ' . $action ), 404 );
+		}
+
+		self::act_as_site_user();
+		$payload = is_array( $press['payload'] ?? null ) ? $press['payload'] : array();
+		$who     = sanitize_text_field( (string) ( $press['user_name'] ?? '' ) );
+		$result  = call_user_func( $handlers[ $action ], $payload, $who );
+
+		if ( is_wp_error( $result ) ) {
+			return new WP_REST_Response( array( 'error' => $result->get_error_message() ), 422 );
+		}
+		if ( ! empty( $press['id'] ) ) {
+			set_transient( $seen, 1, DAY_IN_SECONDS );
+		}
+		return new WP_REST_Response(
+			array(
+				'ok'      => true,
+				'message' => is_string( $result ) ? $result : __( 'Done', 'beepo' ),
+			),
+			200
+		);
+	}
+
+	/**
+	 * Handlers by button id. Each gets the button's payload and the presser's name, and returns a
+	 * short message or a WP_Error. Add your own with the beepo_action_handlers filter.
+	 *
+	 * @return array<string, callable>
+	 */
+	public static function handlers() {
+		return (array) apply_filters( 'beepo_action_handlers', array() );
+	}
+
+	/**
+	 * Handlers run as a real user, so other plugins see who changed things.
+	 * The settings page picks the user; the first administrator otherwise.
+	 */
+	private static function act_as_site_user() {
+		$user_id = (int) Beepo_Settings::get( 'action_user', 0 );
+		if ( ! $user_id || ! get_userdata( $user_id ) ) {
+			$admins  = get_users(
+				array(
+					'role'   => 'administrator',
+					'number' => 1,
+					'fields' => 'ID',
+				)
+			);
+			$user_id = $admins ? (int) $admins[0] : 0;
+		}
+		if ( $user_id ) {
+			wp_set_current_user( $user_id );
+		}
+	}
+}
