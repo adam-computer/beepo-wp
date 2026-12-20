@@ -755,6 +755,9 @@ class Beepo_Admin {
 			<?php if ( isset( $errors[ $flags['error'] ] ) ) : ?>
 				<div class="notice notice-error"><p><?php echo esc_html( $errors[ $flags['error'] ] ); ?></p></div>
 			<?php endif; ?>
+			<?php if ( class_exists( '\\MainWP\\Dashboard\\MainWP_DB' ) && ! class_exists( 'Beepo_MainWP_Addon' ) ) : ?>
+				<div class="notice notice-info"><p><?php esc_html_e( 'This is a MainWP Dashboard. Client site cards (a site down or back up, failed syncs and updates, updates waiting) now come from the free Beepo for MainWP add-on. Install it next to Beepo to keep getting them.', 'beepo' ); ?> <a href="https://beepo.dev/recipes/mainwp" target="_blank" rel="noopener"><?php esc_html_e( 'Get Beepo for MainWP', 'beepo' ); ?></a></p></div>
+			<?php endif; ?>
 
 			<?php if ( $connected ) : ?>
 				<div class="beepo-card">
