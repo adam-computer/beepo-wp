@@ -1,49 +1,144 @@
+![Beepo for WordPress](.wordpress-org/banner-1544x500.png)
+
 # Beepo for WordPress
 
-Phone alerts for WordPress and WooCommerce sites, sent to a [Beepo](https://beepo.dev) chat. The wordpress.org listing text lives in `readme.txt`.
+Get a push on your phone when something on your WordPress site needs you: a new WooCommerce order, a form entry, a comment to approve, a PHP crash, a new administrator, or the site going down. Cards land in a [Beepo](https://beepo.dev) chat, and their buttons act on the site: **Mark complete**, **Approve**, **Spam**, **Confirm booking**, **Log them out**.
 
-## Install with Composer
+[Download the latest release](https://github.com/adam-computer/beepo-wp/releases/latest) · [Guide](https://docs.beepo.dev/guides/wordpress) · [beepo.dev/integrations/wordpress](https://beepo.dev/integrations/wordpress)
 
-For Bedrock or other Composer-managed sites. From Packagist (every tag here):
+![The site sends a card to your phone, and a tap on Mark complete completes the order on the site](.github/use-case.png)
+
+> The plugin is waiting for review on WordPress.org. Until it's listed, install it from the zip on the [releases page](https://github.com/adam-computer/beepo-wp/releases/latest).
+
+## Install
+
+1. Download `beepo-<version>.zip` from the [latest release](https://github.com/adam-computer/beepo-wp/releases/latest).
+2. In WordPress, open **Plugins › Add New › Upload Plugin**, pick the zip and activate it.
+3. Open **Settings › Beepo** and press **Connect to Beepo**. Sign in (or make a free account), pick a chat and click **Connect**. There are no keys to copy.
+4. Tick what you want to hear about, then press **Send a test card to my phone**.
+
+WordPress open on another device? In the Beepo app, go to **Add a source › A WordPress site › Get a pairing code** and type the code in Settings › Beepo.
+
+Needs WordPress 6.5 or later and PHP 7.4 or later. Buttons need the site on a public `https` address, because Beepo calls the site when one is pressed.
+
+### Install with Composer
+
+For Bedrock or other Composer-managed sites, from Packagist (every tag here):
 
 ```sh
 composer require beepo/beepo-wp
 ```
 
-Once the plugin is on wordpress.org it is also on [WP Packages](https://wp-packages.org) and [WPackagist](https://wpackagist.org) with no extra step: `composer require wp-plugin/beepo` or `composer require wpackagist-plugin/beepo`. All three install to `wp-content/plugins/beepo` (or `web/app/plugins/beepo` on Bedrock).
+Once the plugin is on WordPress.org it is also on [WP Packages](https://wp-packages.org) and [WPackagist](https://wpackagist.org) with no extra step: `composer require wp-plugin/beepo` or `composer require wpackagist-plugin/beepo`. All three install to `wp-content/plugins/beepo` (or `web/app/plugins/beepo` on Bedrock).
+
+## What it sends
+
+Each event has its own switch and priority (Low, Normal or High).
+
+| Group | Cards | Buttons |
+| --- | --- | --- |
+| WooCommerce | New orders (with an optional minimum total), failed payments, refunds, low and out-of-stock products, reviews, failed subscription renewals, a daily sales summary | Mark complete, Accept (ring mode) |
+| Bookings | New and cancelled bookings from WooCommerce Bookings or Amelia | Confirm, Decline |
+| Forms | Entries from Contact Form 7, WPForms, Gravity Forms, Elementor Pro, Fluent Forms and Ninja Forms | Copy email |
+| Content | Comments waiting for approval, posts submitted for review, new users | Approve, Spam, Publish |
+| Site health | PHP fatal errors, emails that fail to send, failed and waiting updates, disk almost full, stuck WP-Cron tasks, SSL certificate running out | |
+| Security | New administrators, bursts of failed logins, plugins activated or deleted, an administrator signing in from a new device | Log them out |
+| Downtime | One click makes a Beepo check-in. Miss 10 minutes and you get a card | |
+
+**Ring mode** makes new orders ring through Focus and repeat every minute until someone presses **Accept**: made for restaurants and pickup shops.
+
+## Privacy
+
+Nothing is sent until you press **Connect to Beepo**. Customer names and emails, and what people typed into forms, are only sent when you turn on **Customer details** or **Form fields**. A staging copy of the site sends nothing until you say whether it's a copy or the site moved. Every outgoing request is listed under *External services* in [`readme.txt`](readme.txt). See Beepo's [privacy policy](https://beepo.dev/privacy) and [terms](https://beepo.dev/terms).
+
+## For developers
+
+### Send your own cards
+
+```php
+beepo_send( array(
+	'title'    => 'Import finished',
+	'message'  => '1,204 products updated',
+	'priority' => 'low',
+	'url'      => admin_url( 'edit.php?post_type=product' ),
+) );
+```
+
+`beepo_send()` takes [Beepo event fields](https://docs.beepo.dev/api) (`title` is required; also `message`, `event`, `priority`, `group`, `url`, `data`, `actions`) and returns `true` once the card is queued.
+
+### Change or cancel any card
+
+```php
+add_filter( 'beepo_card', function ( $card, $event_id ) {
+	if ( 'order.created' === $event_id && $card['data']['total'] < 10 ) {
+		return false; // No card for small orders.
+	}
+	return $card;
+}, 10, 2 );
+```
+
+### Add your own buttons
+
+Register a handler, then put a button on a card with `Beepo_Events::button()`:
+
+```php
+add_filter( 'beepo_action_handlers', function ( $handlers ) {
+	$handlers['import.retry'] = function ( $payload, $who ) {
+		my_import_run( (int) $payload['import_id'] );
+		return 'Import started again'; // Shown on the card.
+	};
+	return $handlers;
+} );
+
+beepo_send( array(
+	'title'   => 'Import failed',
+	'actions' => array_filter( array( Beepo_Events::button( 'import.retry', 'Retry', array( 'import_id' => 42 ), 'primary' ) ) ),
+) );
+```
+
+Handlers run as the user chosen in Settings › Beepo, so check capabilities as you would in wp-admin. `$who` says who pressed the button in Beepo.
+
+### Other hooks and constants
+
+| Name | What it does |
+| --- | --- |
+| `beepo_buttons_available` filter | Force buttons on or off, for example on a staging site behind a tunnel |
+| `beepo_order_accepted` action | Runs when someone presses Accept on an order, with the order and who pressed it |
+| `beepo_api_url` filter, `BEEPO_API_URL` | Point the plugin at another Beepo API |
+| `BEEPO_TOKEN`, `BEEPO_SIGNING_SECRET` | Set the keys in `wp-config.php` instead of the settings page |
 
 ## How it works
 
-1. A WordPress or plugin hook fires (new order, form entry, comment, PHP crash…).
-2. An integration in `includes/integrations/` turns it into a card (`Beepo_Events::emit()`), if that event is switched on in Settings › Beepo.
-3. The card goes into the `wp_beepo_queue` table and is sent at the end of the request (after `fastcgi_finish_request()` where available) to `POST https://api.beepo.dev/v1/events` with the source token. Failures retry from WP-Cron after 1, 5, 15 and 60 minutes. Fatal errors skip the queue.
-4. Buttons point at `/wp-json/beepo/v1/action`. Beepo signs each press with the source's signing secret (`x-beepo-signature: t=<unix>,v1=<hex hmac-sha256 of "t.body">`); the plugin checks it (5 minute window, each press runs once) and runs the handler from the `beepo_action_handlers` filter as the user chosen in settings.
-5. With a check-in URL saved, WP-Cron pings it every 5 minutes.
+1. A WordPress or plugin hook fires. An integration in `includes/integrations/` turns it into a card with `Beepo_Events::emit()`, if that event is switched on.
+2. The card goes into the `wp_beepo_queue` table and leaves at the end of the request (after `fastcgi_finish_request()` where available) for `POST https://api.beepo.dev/v1/events`. Failures retry from WP-Cron after 1, 5, 15 and 60 minutes. Fatal errors skip the queue.
+3. Buttons point at `/wp-json/beepo/v1/action`. Beepo signs each press with the site's signing secret (`x-beepo-signature: t=<unix>,v1=<hex hmac-sha256 of "t.body">`). The plugin checks it (5-minute window, each press runs once) and runs the matching handler from `beepo_action_handlers`. Anything unsigned or unknown is refused.
+4. With downtime alerts on, WP-Cron pings the site's Beepo check-in every 5 minutes.
 
 | File | Job |
 | --- | --- |
 | `beepo.php` | Plugin header, loads everything, `beepo_send()` |
 | `includes/class-beepo-plugin.php` | Boot, cron schedules, activation |
-| `includes/class-beepo-settings.php` | Options (token and secret in their own non-autoloaded options; `BEEPO_TOKEN`, `BEEPO_SIGNING_SECRET`, `BEEPO_API_URL` constants override) |
-| `includes/class-beepo-admin.php` | Settings › Beepo page, Send test, delivery log, connect notice |
-| `includes/class-beepo-queue.php` / `class-beepo-client.php` | Queue table, retries, HTTP |
-| `includes/class-beepo-events.php` | `emit()`, button helpers |
+| `includes/class-beepo-settings.php` | Options; the token and secret live in their own non-autoloaded options |
+| `includes/class-beepo-admin.php` | Settings › Beepo: connect, pairing code, events, test card, delivery log, downtime |
+| `includes/class-beepo-queue.php`, `class-beepo-client.php` | Queue table, retries, HTTP |
+| `includes/class-beepo-events.php` | `emit()` and button helpers |
 | `includes/class-beepo-actions.php` | REST route, signature check, handlers |
-| `includes/class-beepo-heartbeat.php` / `class-beepo-site-health.php` | Check-in ping, Site Health tests |
-| `includes/integrations/*` | Site health, security, comments/users, forms, WooCommerce |
+| `includes/class-beepo-heartbeat.php`, `class-beepo-site-health.php` | Check-in ping, Site Health tests |
+| `includes/integrations/` | Site health, security, content, forms, WooCommerce, bookings |
+| `assets/` | Settings page CSS, the connect notice's script |
 
-## Hooks for developers
+## Development
 
-- `beepo_send( array $card )`: queue your own card (Beepo event fields).
-- `beepo_card` filter: change or cancel (`false`) any card; gets the plugin event id.
-- `beepo_action_handlers` filter: add buttons' handlers, `'id' => function ( $payload, $who ) { return 'Done'; }`.
-- `beepo_buttons_available` filter: force buttons on or off (for example on a staging site behind a tunnel).
-- `beepo_order_accepted` action: runs when someone presses Accept on an order.
+There's no build step: the repo is the plugin. Mount or symlink it into a WordPress install's `wp-content/plugins/beepo`, activate it, and connect it to a Beepo account.
 
-## Testing
-
-Tested on WordPress 7.2, WooCommerce 11.4.1 and Contact Form 7 6.2.6 (PHP 8.3, MariaDB) against a mock Beepo API; [Plugin Check](https://wordpress.org/plugins/plugin-check/) 2.2.0 reports no errors. Not yet run against the real Beepo API or with WPForms, Gravity Forms, Elementor Pro, Fluent Forms, Ninja Forms or WooCommerce Subscriptions (their hooks follow each plugin's docs).
+Before a pull request, run [Plugin Check](https://wordpress.org/plugins/plugin-check/) (`wp plugin check beepo`); it should report nothing apart from the files `.distignore` keeps out of the zip.
 
 ## Release
 
-Push a version tag (`0.1.0`) and `.github/workflows/deploy.yml` publishes to wordpress.org's SVN. Bump the version in `beepo.php` (header and `BEEPO_VERSION`) and `readme.txt` (Stable tag, Changelog) first. Packagist picks up every tag on its own, through its GitHub hook.
+1. Bump the version in `beepo.php` (the header and `BEEPO_VERSION`) and `readme.txt` (Stable tag and Changelog).
+2. Build the zip from the files `.distignore` doesn't exclude, in a folder named `beepo`, and attach it to a GitHub release tagged `v<version>`.
+3. Once the plugin is approved on WordPress.org, push a tag without the `v` (like `0.3.0`) and `.github/workflows/deploy.yml` publishes it to wordpress.org's SVN. It needs the `SVN_USERNAME` and `SVN_PASSWORD` repo secrets. Packagist picks up every tag on its own, through its GitHub hook.
+
+## License
+
+GPLv2 or later. See [`readme.txt`](readme.txt).
