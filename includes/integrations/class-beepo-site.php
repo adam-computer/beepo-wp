@@ -56,6 +56,24 @@ class Beepo_Site extends Beepo_Integration {
 				'on'       => true,
 				'priority' => 'low',
 			),
+			'site.disk_low'           => array(
+				'label'    => __( 'Disk almost full', 'beepo' ),
+				'help'     => __( 'Once a day while less than 1 GB or 5% of the disk is free. A full disk stops uploads, updates and backups.', 'beepo' ),
+				'on'       => true,
+				'priority' => 'high',
+			),
+			'site.cron_stuck'         => array(
+				'label'    => __( 'Scheduled tasks stopped running', 'beepo' ),
+				'help'     => __( 'Scheduled tasks (WP-Cron) are over an hour late: scheduled posts, emails, backups and renewals wait. Checked when someone opens wp-admin.', 'beepo' ),
+				'on'       => true,
+				'priority' => 'normal',
+			),
+			'site.ssl_expiring'       => array(
+				'label'    => __( 'SSL certificate running out', 'beepo' ),
+				'help'     => __( '14, 7, 3 and 1 days before the site’s https certificate expires, and when it has.', 'beepo' ),
+				'on'       => true,
+				'priority' => 'high',
+			),
 			'site.core_updated'       => array(
 				'label'    => __( 'WordPress updated', 'beepo' ),
 				'on'       => false,
@@ -71,6 +89,219 @@ class Beepo_Site extends Beepo_Integration {
 		add_action( 'automatic_updates_complete', array( $this, 'auto_updates' ) );
 		add_action( '_core_updated_successfully', array( $this, 'core_updated' ) );
 		add_action( 'beepo_daily', array( $this, 'updates_waiting' ) );
+		add_action( 'beepo_daily', array( $this, 'disk_space' ) );
+		add_action( 'beepo_daily', array( $this, 'certificate' ) );
+		// Not on a cron job: when WP-Cron is stuck, cron jobs don't run either.
+		add_action( 'admin_init', array( $this, 'cron_check' ) );
+	}
+
+	/** Disk warnings below this many free bytes, or this share of the disk. */
+	const DISK_MIN_FREE  = 1073741824;
+	const DISK_MIN_SHARE = 0.05;
+	/** Scheduled tasks this late count as stuck. */
+	const CRON_LATE = HOUR_IN_SECONDS;
+	/** Days before expiry that send an SSL card. */
+	const SSL_STEPS = array( 14, 7, 3, 1 );
+
+	/**
+	 * Daily: a card while the disk with WordPress on it is almost full.
+	 */
+	public function disk_space() {
+		if ( ! $this->on( 'site.disk_low' ) || ! function_exists( 'disk_free_space' ) || ! function_exists( 'disk_total_space' ) ) {
+			return;
+		}
+		// Some hosts turn these off; then there's nothing to check.
+		$free  = @disk_free_space( ABSPATH ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		$total = @disk_total_space( ABSPATH ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		if ( ! $free || ! $total ) {
+			return;
+		}
+		if ( $free >= self::DISK_MIN_FREE && $free / $total >= self::DISK_MIN_SHARE ) {
+			return;
+		}
+		Beepo_Events::emit(
+			'site.disk_low',
+			array(
+				/* translators: %s: free space like 512 MB */
+				'title'      => sprintf( __( 'Disk almost full: %s free', 'beepo' ), size_format( $free, 1 ) ),
+				/* translators: 1: percent free, 2: disk size */
+				'message'    => sprintf( __( '%1$s%% of %2$s is free. A full disk stops uploads, updates and backups, and can take the site down.', 'beepo' ), number_format_i18n( 100 * $free / $total, 1 ), size_format( $total, 0 ) ),
+				'status'     => 'error',
+				'group'      => 'disk',
+				'dedupe_key' => 'disk-' . gmdate( 'Ymd' ),
+				'url'        => admin_url( 'site-health.php?tab=debug' ),
+				'data'       => array(
+					'free'  => (int) $free,
+					'total' => (int) $total,
+				),
+			)
+		);
+	}
+
+	/**
+	 * When an admin page loads (at most once an hour): a card when scheduled tasks are over an hour late,
+	 * which means WP-Cron isn't running. One card a day while it stays that way.
+	 */
+	public function cron_check() {
+		if ( wp_doing_ajax() || ! $this->on( 'site.cron_stuck' ) ) {
+			return;
+		}
+		$checked = (int) get_option( 'beepo_cron_checked', 0 );
+		if ( $checked > time() - HOUR_IN_SECONDS ) {
+			return;
+		}
+		update_option( 'beepo_cron_checked', time(), true );
+		$late = self::late_tasks( time() );
+		if ( ! $late['count'] ) {
+			return;
+		}
+		$disabled = defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON;
+		Beepo_Events::emit(
+			'site.cron_stuck',
+			array(
+				/* translators: %d: number of tasks */
+				'title'      => sprintf( _n( '%d scheduled task is over an hour late', '%d scheduled tasks are over an hour late', $late['count'], 'beepo' ), $late['count'] ),
+				'message'    => sprintf(
+					/* translators: 1: time like 3 hours, 2: task names */
+					__( 'The oldest has waited %1$s: %2$s.', 'beepo' ),
+					human_time_diff( $late['oldest'] ),
+					implode( ', ', $late['hooks'] )
+				) . "\n\n" . ( $disabled
+					? __( 'WP-Cron is turned off in wp-config.php (DISABLE_WP_CRON), so a server cron job must run wp-cron.php. It doesn’t seem to.', 'beepo' )
+					: __( 'WP-Cron runs when someone visits the site. If the site is quiet or blocks its own requests, add a server cron job for wp-cron.php.', 'beepo' ) ),
+				'status'     => 'warning',
+				'group'      => 'cron',
+				'dedupe_key' => 'cron-' . gmdate( 'Ymd' ),
+				'url'        => admin_url( 'site-health.php' ),
+				'data'       => array(
+					'late'     => $late['count'],
+					'disabled' => $disabled,
+				),
+			)
+		);
+	}
+
+	/**
+	 * Scheduled tasks more than CRON_LATE past their time.
+	 *
+	 * @param int $now Now.
+	 * @return array{count: int, oldest: int, hooks: string[]}
+	 */
+	public static function late_tasks( $now ) {
+		$crons  = function_exists( '_get_cron_array' ) ? _get_cron_array() : array();
+		$out    = array(
+			'count'  => 0,
+			'oldest' => $now,
+			'hooks'  => array(),
+		);
+		foreach ( (array) $crons as $time => $hooks ) {
+			if ( (int) $time > $now - self::CRON_LATE ) {
+				continue;
+			}
+			foreach ( (array) $hooks as $hook => $events ) {
+				$out['count'] += count( (array) $events );
+				if ( count( $out['hooks'] ) < 5 && ! in_array( $hook, $out['hooks'], true ) ) {
+					$out['hooks'][] = $hook;
+				}
+			}
+			$out['oldest'] = min( $out['oldest'], (int) $time );
+		}
+		return $out;
+	}
+
+	/**
+	 * Daily: a card at 14, 7, 3 and 1 days before the site's https certificate expires, and once it has.
+	 */
+	public function certificate() {
+		if ( ! $this->on( 'site.ssl_expiring' ) ) {
+			return;
+		}
+		$host = wp_parse_url( home_url(), PHP_URL_HOST );
+		if ( 'https' !== wp_parse_url( home_url(), PHP_URL_SCHEME ) || ! $host || ! function_exists( 'openssl_x509_parse' ) ) {
+			return;
+		}
+		$expires = self::certificate_expiry( $host );
+		if ( ! $expires ) {
+			return;
+		}
+		$days = (int) floor( ( $expires - time() ) / DAY_IN_SECONDS );
+		$step = null;
+		if ( $days < 0 ) {
+			$step = 0;
+		} else {
+			foreach ( self::SSL_STEPS as $s ) {
+				if ( $days <= $s ) {
+					$step = $s;
+				}
+			}
+		}
+		// Each step once per certificate: a renewed certificate starts over.
+		$sent = get_option( 'beepo_ssl_sent', array() );
+		if ( null === $step || ( is_array( $sent ) && ( $sent['expires'] ?? 0 ) === $expires && in_array( $step, (array) ( $sent['steps'] ?? array() ), true ) ) ) {
+			return;
+		}
+		$steps = is_array( $sent ) && ( $sent['expires'] ?? 0 ) === $expires ? (array) $sent['steps'] : array();
+		$steps[] = $step;
+		update_option(
+			'beepo_ssl_sent',
+			array(
+				'expires' => $expires,
+				'steps'   => $steps,
+			),
+			false
+		);
+		Beepo_Events::emit(
+			'site.ssl_expiring',
+			array(
+				'title'      => $days < 0
+					/* translators: %s: host */
+					? sprintf( __( 'The SSL certificate for %s has expired', 'beepo' ), $host )
+					/* translators: 1: host, 2: number of days */
+					: sprintf( _n( 'The SSL certificate for %1$s expires in %2$d day', 'The SSL certificate for %1$s expires in %2$d days', max( 1, $days ), 'beepo' ), $host, max( 1, $days ) ),
+				'message'    => $days < 0
+					? __( 'Visitors see a security warning instead of the site. Renew it with your host.', 'beepo' )
+					/* translators: %s: date */
+					: sprintf( __( 'It runs out on %s. Most hosts renew it by themselves a few weeks early, so this one may be stuck. Check with your host.', 'beepo' ), wp_date( get_option( 'date_format' ), $expires ) ),
+				'status'     => $days <= 3 ? 'error' : 'warning',
+				'group'      => 'ssl-' . $expires,
+				'dedupe_key' => 'ssl-' . $expires . '-' . $step,
+				'data'       => array(
+					'host'    => $host,
+					'expires' => gmdate( 'c', $expires ),
+					'days'    => $days,
+				),
+			)
+		);
+	}
+
+	/**
+	 * When the certificate the site serves runs out, as a timestamp. 0 when it can't be read.
+	 *
+	 * @param string $host Host.
+	 * @return int
+	 */
+	public static function certificate_expiry( $host ) {
+		$context = stream_context_create(
+			array(
+				'ssl' => array(
+					'capture_peer_cert' => true,
+					// Only the date is read: an expired or self-signed certificate must still be readable.
+					'verify_peer'       => false,
+					'verify_peer_name'  => false,
+					'SNI_enabled'       => true,
+					'peer_name'         => $host,
+				),
+			)
+		);
+		$socket  = @stream_socket_client( 'ssl://' . $host . ':443', $errno, $errstr, 10, STREAM_CLIENT_CONNECT, $context ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		if ( ! $socket ) {
+			return 0;
+		}
+		$params = stream_context_get_params( $socket );
+		fclose( $socket ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		$cert = $params['options']['ssl']['peer_certificate'] ?? null;
+		$info = $cert ? openssl_x509_parse( $cert ) : false;
+		return is_array( $info ) && ! empty( $info['validTo_time_t'] ) ? (int) $info['validTo_time_t'] : 0;
 	}
 
 	/**

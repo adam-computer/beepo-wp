@@ -35,9 +35,13 @@ delete_transient( 'beepo_failed_logins' );
 delete_transient( 'beepo_test_result' );
 delete_transient( 'beepo_checkin_test' );
 delete_option( 'beepo_button_test' );
+delete_option( 'beepo_cron_checked' );
+delete_option( 'beepo_ssl_sent' );
 delete_option( 'beepo_connect_state' );
 delete_transient( 'beepo_connect_error' );
 delete_metadata( 'user', 0, 'beepo_notice_dismissed', '', true );
+delete_metadata( 'user', 0, 'beepo_devices', '', true );
+delete_metadata( 'user', 0, 'beepo_logged_out', '', true );
 foreach ( array( 'beepo_flush', 'beepo_heartbeat', 'beepo_daily' ) as $beepo_hook ) {
 	wp_clear_scheduled_hook( $beepo_hook );
 }

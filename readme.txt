@@ -4,7 +4,7 @@ Tags: notifications, push notifications, alerts, woocommerce, monitoring
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.2.0
+Stable tag: 0.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -19,10 +19,12 @@ Beepo is a phone app for alerts from the apps and sites you run. This plugin sen
 * PHP fatal errors, with the plugin or theme that caused them (one card per error per hour)
 * Automatic updates that failed
 * Updates waiting (once a day, only when something changed)
+* Disk almost full, scheduled tasks (WP-Cron) stuck, and the SSL certificate running out
 
 **Security**
 
 * A new administrator, or a user made administrator
+* An administrator signing in from a new device, with a **Log them out** button
 * Bursts of failed logins, as one card
 * Plugins activated or deleted
 
@@ -45,7 +47,7 @@ Beepo is a phone app for alerts from the apps and sites you run. This plugin sen
 
 **Is the site still up?**
 
-Paste a Beepo check-in URL and the site pings it every 5 minutes. When the pings stop, because the site is down or WP-Cron stopped running, Beepo alerts you.
+Press **Tell me if this site goes down** and the site checks in with Beepo every 5 minutes. When the check-ins stop, because the site is down or WP-Cron stopped running, Beepo alerts you. **Send a test alert** shows what that looks like.
 
 **For developers**
 
@@ -62,7 +64,8 @@ This plugin sends data to Beepo (https://beepo.dev), a service run by the plugin
 * **What is sent:** for each event you switch on, a card with a title, a short message, a link to the related wp-admin page and details such as the order number and total, the form's name, or the error message and file. Customer names and email addresses are only sent when you turn on "Customer details". Form field values are only sent when you turn on "Form fields". Every card includes your site's address.
 * **When:** when one of the events you switched on happens, when you press Send a test card, and when the settings page or Site Health checks the connection (api.beepo.dev/v1/me).
 * **Connecting:** pressing Connect to Beepo sends your site's address, its name and the address to come back to (api.beepo.dev/v1/connect/wordpress/start). Afterwards, or when you enter a pairing code, the site sends the one-time code, its address, name, WordPress version and plugin version to get its keys (api.beepo.dev/v1/connect/wordpress/claim). Pressing Disconnect, or deleting the plugin, sends the site's token so Beepo stops accepting it (api.beepo.dev/v1/connect/wordpress/disconnect).
-* **Check-in pings:** if you paste a check-in URL, the site requests that URL every 5 minutes. The request carries no site data.
+* **Downtime alerts:** pressing Tell me if this site goes down sends the site's token, address and name to make its check-in (api.beepo.dev/v1/connect/wordpress/checkin); Turn off sends the token to delete it. The site then requests its check-in URL every 5 minutes (in.beepo.dev). That request carries no site data.
+* **SSL check:** once a day the site opens an https connection to its own address to read when its certificate runs out. Nothing is sent to Beepo unless it is about to.
 * **Button presses:** when someone presses a button on a card, Beepo calls this site's REST route `/wp-json/beepo/v1/action` with a signed request.
 
 Beepo's terms: https://beepo.dev/terms
@@ -101,6 +104,11 @@ If WP-Cron is turned off on your site, retries wait for a real cron job. Tools â
 3. The delivery log shows every card the site sent to Beepo.
 
 == Changelog ==
+
+= 0.3.0 =
+* Downtime alerts in one click: Tell me if this site goes down makes the check-in in Beepo, with Send a test alert and Turn off.
+* An administrator signing in from a new device sends a card with a Log them out button.
+* New site health cards: disk almost full, scheduled tasks stuck, and the SSL certificate running out.
 
 = 0.2.0 =
 * Copies of the site (staging, clones) pause instead of sending into the real site's chat, until you say whether it's a copy or the site moved.
