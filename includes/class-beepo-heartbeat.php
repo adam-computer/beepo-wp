@@ -35,7 +35,8 @@ class Beepo_Heartbeat {
 	 */
 	public static function ping() {
 		$url = (string) Beepo_Settings::get( 'checkin_url', '' );
-		if ( '' === $url ) {
+		// A copy of the site (staging) mustn't tell Beepo the real site is up.
+		if ( '' === $url || '' !== Beepo_Settings::copy_of() ) {
 			return;
 		}
 		$response = wp_remote_get( $url, array( 'timeout' => 5 ) );

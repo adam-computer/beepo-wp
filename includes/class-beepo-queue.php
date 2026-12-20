@@ -70,7 +70,8 @@ class Beepo_Queue {
 	 * @return bool
 	 */
 	public static function push( array $card, $event_id = '' ) {
-		if ( ! Beepo_Settings::connected() ) {
+		// A copy of the site (staging) sends nothing: its cards would land in the real site's chat.
+		if ( ! Beepo_Settings::connected() || '' !== Beepo_Settings::copy_of() ) {
 			return false;
 		}
 		/**

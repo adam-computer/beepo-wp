@@ -35,6 +35,9 @@ class Beepo_Admin {
 		add_action( 'admin_post_beepo_connected', array( __CLASS__, 'connected' ) );
 		add_action( 'admin_post_beepo_pair', array( __CLASS__, 'pair' ) );
 		add_action( 'admin_post_beepo_disconnect', array( __CLASS__, 'disconnect' ) );
+		add_action( 'admin_post_beepo_site_moved', array( __CLASS__, 'site_moved' ) );
+		add_action( 'admin_post_beepo_forget_copy', array( __CLASS__, 'forget_copy' ) );
+		add_action( 'admin_notices', array( __CLASS__, 'copy_notice' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'connect_notice' ) );
 		add_action( 'wp_ajax_beepo_dismiss', array( __CLASS__, 'dismiss' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( BEEPO_FILE ), array( __CLASS__, 'links' ) );
@@ -89,6 +92,55 @@ class Beepo_Admin {
 	}
 
 	/**
+	 * On every admin screen while this looks like a copy of the connected site: nothing is sent until
+	 * someone says what it is.
+	 */
+	public static function copy_notice() {
+		$copy_of = Beepo_Settings::copy_of();
+		$screen  = get_current_screen();
+		// The settings page shows its own box.
+		if ( '' === $copy_of || ! current_user_can( 'manage_options' ) || ( $screen && 'settings_page_beepo' === $screen->id ) ) {
+			return;
+		}
+		printf(
+			'<div class="notice notice-warning"><p>%s <a href="%s">%s</a></p></div>',
+			esc_html(
+				sprintf(
+					/* translators: %s: the original site's address */
+					__( 'Beepo has paused: this site looks like a copy of %s (staging, a clone or a move), so its cards would land in that site’s chat.', 'beepo' ),
+					$copy_of
+				)
+			),
+			esc_url( self::page_url() ),
+			esc_html__( 'Tell Beepo what this site is', 'beepo' )
+		);
+	}
+
+	/**
+	 * "This is the same site, it moved here": the keys belong to this address now.
+	 */
+	public static function site_moved() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You can’t do that.', 'beepo' ) );
+		}
+		check_admin_referer( 'beepo_site_moved' );
+		Beepo_Settings::remember_site();
+		self::back( array( 'beepo_saved' => 1 ) );
+	}
+
+	/**
+	 * "It's a copy": forgets the keys here only, so this copy can be connected on its own.
+	 */
+	public static function forget_copy() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You can’t do that.', 'beepo' ) );
+		}
+		check_admin_referer( 'beepo_forget_copy' );
+		Beepo_Settings::forget_keys();
+		self::back( array() );
+	}
+
+	/**
 	 * Remembers that the notice was closed.
 	 */
 	public static function dismiss() {
@@ -112,6 +164,7 @@ class Beepo_Admin {
 				self::back( array( 'beepo_error' => 'token' ) );
 			}
 			update_option( Beepo_Settings::TOKEN, $token, false );
+			Beepo_Settings::remember_site();
 			delete_transient( 'beepo_test_result' );
 		}
 		if ( ! empty( $_POST['beepo_forget_token'] ) ) {
@@ -312,6 +365,7 @@ class Beepo_Admin {
 		}
 		update_option( Beepo_Settings::TOKEN, (string) $body['token'], false );
 		update_option( Beepo_Settings::SECRET, (string) $body['signing_secret'], false );
+		Beepo_Settings::remember_site();
 		delete_transient( 'beepo_me' );
 		delete_transient( 'beepo_test_result' );
 		delete_option( 'beepo_button_test' );
@@ -354,11 +408,19 @@ class Beepo_Admin {
 			wp_die( esc_html__( 'You can’t do that.', 'beepo' ) );
 		}
 		check_admin_referer( 'beepo_disconnect' );
-		delete_option( Beepo_Settings::TOKEN );
-		delete_option( Beepo_Settings::SECRET );
-		delete_transient( 'beepo_me' );
-		delete_transient( 'beepo_test_result' );
-		delete_option( 'beepo_button_test' );
+		// The token stops working in Beepo too, so no copy of this site can keep sending with it.
+		// A copy only forgets its own keys: the original site still uses them.
+		$token = Beepo_Settings::token();
+		if ( '' !== $token && '' === Beepo_Settings::copy_of() ) {
+			wp_remote_post(
+				Beepo_Settings::api_url() . '/v1/connect/wordpress/disconnect',
+				array(
+					'timeout' => 5,
+					'headers' => array( 'Authorization' => 'Bearer ' . $token ),
+				)
+			);
+		}
+		Beepo_Settings::forget_keys();
 		self::back( array( 'beepo_disconnected' => 1 ) );
 	}
 
@@ -421,7 +483,10 @@ class Beepo_Admin {
 		if ( $flags['saved'] ) {
 			delete_transient( 'beepo_me' );
 		}
-		$connected  = $token && is_array( $me ) && isset( $me['chat']['name'] );
+		$copy_of    = Beepo_Settings::copy_of();
+		$connected  = '' === $copy_of && $token && is_array( $me ) && isset( $me['chat']['name'] );
+		// Connect comes back to wp-admin, which must be on the site's own address; else a pairing code.
+		$same_host  = wp_parse_url( admin_url(), PHP_URL_HOST ) === wp_parse_url( home_url(), PHP_URL_HOST );
 		$chat_url   = $connected && isset( $me['chat']['id'] ) ? self::APP_URL . '/chats/' . rawurlencode( (string) $me['chat']['id'] ) : self::APP_URL;
 		$test       = $connected ? get_transient( 'beepo_test_result' ) : false;
 		/* translators: %s: site name */
@@ -443,7 +508,7 @@ class Beepo_Admin {
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Connected. A welcome card is on its way to your phone.', 'beepo' ); ?></p></div>
 			<?php endif; ?>
 			<?php if ( $flags['disconnected'] ) : ?>
-				<div class="notice notice-info is-dismissible"><p><?php esc_html_e( 'Disconnected. The site sends nothing until you connect again. To remove it from Beepo too, delete the source there.', 'beepo' ); ?></p></div>
+				<div class="notice notice-info is-dismissible"><p><?php esc_html_e( 'Disconnected. The site’s key no longer works in Beepo, and the chat keeps its history. Connect again any time to pick up where you left off.', 'beepo' ); ?></p></div>
 			<?php endif; ?>
 			<?php
 			$connect_error = $flags['failed'] ? get_transient( 'beepo_connect_error' ) : false;
@@ -551,15 +616,48 @@ class Beepo_Admin {
 				</div>
 			<?php endif; ?>
 
-			<?php if ( ! $connected ) : ?>
+			<?php if ( '' !== $copy_of ) : ?>
+				<div class="beepo-card beepo-copy">
+					<h2><?php esc_html_e( 'Is this a copy of your site?', 'beepo' ); ?></h2>
+					<p>
+						<?php
+						printf(
+							/* translators: 1: the original address, 2: this address */
+							esc_html__( 'Beepo was connected on %1$s, but this site is %2$s. Staging sites and clones copy the keys too, so Beepo has paused here until you say which it is.', 'beepo' ),
+							'<strong>' . esc_html( $copy_of ) . '</strong>',
+							'<strong>' . esc_html( home_url() ) . '</strong>'
+						);
+						?>
+					</p>
+					<div class="beepo-copy-actions">
+						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+							<input type="hidden" name="action" value="beepo_forget_copy">
+							<?php wp_nonce_field( 'beepo_forget_copy' ); ?>
+							<?php submit_button( __( 'It’s a copy: connect it separately', 'beepo' ), 'primary', 'beepo_forget_copy_go', false ); ?>
+						</form>
+						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+							<input type="hidden" name="action" value="beepo_site_moved">
+							<?php wp_nonce_field( 'beepo_site_moved' ); ?>
+							<?php submit_button( __( 'It’s the same site, it moved here', 'beepo' ), 'secondary', 'beepo_site_moved_go', false ); ?>
+						</form>
+					</div>
+					<p class="description"><?php esc_html_e( 'A copy forgets the keys only here, so the original site keeps sending.', 'beepo' ); ?></p>
+				</div>
+			<?php endif; ?>
+
+			<?php if ( ! $connected && '' === $copy_of ) : ?>
 				<div class="beepo-card beepo-connect">
 					<h2><?php esc_html_e( 'Connect this site', 'beepo' ); ?></h2>
+					<?php if ( $same_host ) : ?>
 					<p><?php esc_html_e( 'Sign in to Beepo, pick the chat for this site’s cards, and you’re back here. No keys to copy.', 'beepo' ); ?></p>
 					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 						<input type="hidden" name="action" value="beepo_connect">
 						<?php wp_nonce_field( 'beepo_connect' ); ?>
 						<?php submit_button( __( 'Connect to Beepo', 'beepo' ), 'primary hero', 'beepo_connect_go', false ); ?>
 					</form>
+					<?php else : ?>
+					<p><?php esc_html_e( 'This site’s admin is on a different address than the site itself, so connect it with a pairing code: in the Beepo app, Add a source › A WordPress site › Get a pairing code, then type it below.', 'beepo' ); ?></p>
+					<?php endif; ?>
 					<p class="description">
 						<?php
 						printf(
@@ -803,6 +901,8 @@ class Beepo_Admin {
 			.beepo-settings .beepo-pair { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border-top: 1px solid #f0f0f1; margin-top: 14px; padding-top: 14px; }
 			.beepo-settings .beepo-pair input.code { width: 130px; text-transform: uppercase; }
 			.beepo-settings .beepo-advanced { margin: 18px 0 8px; max-width: 980px; }
+			.beepo-settings .beepo-copy { border-left: 4px solid #dba617; }
+			.beepo-settings .beepo-copy-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 4px; }
 			.beepo-settings .beepo-advanced summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 			.beepo-settings .beepo-disconnect { margin-top: 8px; }
 			.beepo-settings .beepo-disconnect .button-link { color: #b32d2e; }
