@@ -10,7 +10,8 @@ defined( 'ABSPATH' ) || exit;
 /**
  * An agency key (beepo_wpk_…) joins the site to the agency's chat without pressing Connect. The key
  * comes from the BEEPO_CONNECT_KEY constant in wp-config.php, the beepo_connect_key option (set by the
- * small key plugin, a dashboard code snippet, or pasted under Advanced), and the site trades it once,
+ * small key plugin, a dashboard code snippet, or pasted under Advanced), or a connect-key.php file that the
+ * "Beepo with your key" zip carries, and the site trades it once,
  * server to server, for its own token and signing secret.
  */
 class Beepo_Enroll {
@@ -43,8 +44,32 @@ class Beepo_Enroll {
 	 */
 	public static function key() {
 		$key = defined( 'BEEPO_CONNECT_KEY' ) ? (string) BEEPO_CONNECT_KEY : (string) get_option( self::OPTION, '' );
+		if ( '' === trim( $key ) && ! defined( 'BEEPO_CONNECT_KEY' ) ) {
+			$key = self::bundled();
+		}
 		$key = trim( $key );
 		return 0 === strpos( $key, 'beepo_wpk_' ) ? $key : '';
+	}
+
+	/**
+	 * A key that came inside the plugin zip (the "Beepo with your key" download from Beepo). Moved into the
+	 * option once, so it stays after a plugin update replaces the folder.
+	 *
+	 * @return string
+	 */
+	public static function bundled() {
+		$file = BEEPO_DIR . 'connect-key.php';
+		if ( ! is_readable( $file ) || '' !== (string) get_option( self::OPTION, '' ) ) {
+			return '';
+		}
+		$key = trim( (string) include $file );
+		if ( 0 !== strpos( $key, 'beepo_wpk_' ) ) {
+			return '';
+		}
+		update_option( self::OPTION, $key, false );
+		// The option holds it now; without the file, "Forget the key" really forgets it.
+		wp_delete_file( $file );
+		return $key;
 	}
 
 	/**
