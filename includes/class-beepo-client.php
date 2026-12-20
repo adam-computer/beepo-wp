@@ -30,6 +30,17 @@ class Beepo_Client {
 				'quota_remaining' => null,
 			);
 		}
+		$copy_of = Beepo_Settings::copy_of();
+		if ( '' !== $copy_of ) {
+			return array(
+				'ok'              => false,
+				'retry'           => false,
+				'code'            => 0,
+				/* translators: %s: the original site's address */
+				'error'           => sprintf( __( 'Paused: this looks like a copy of %s.', 'beepo' ), $copy_of ),
+				'quota_remaining' => null,
+			);
+		}
 
 		$response = wp_remote_post(
 			Beepo_Settings::api_url() . '/v1/events',

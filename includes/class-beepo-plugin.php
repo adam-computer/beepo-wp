@@ -40,6 +40,10 @@ class Beepo_Plugin {
 		}
 		// Checking schedules builds their translated labels, so wait for init.
 		add_action( 'init', array( __CLASS__, 'ensure_cron' ) );
+		// Keys saved before 0.2.0 don't know their site yet: this is it.
+		if ( Beepo_Settings::connected() && false === get_option( Beepo_Settings::SITE, false ) ) {
+			Beepo_Settings::remember_site();
+		}
 	}
 
 	/**
