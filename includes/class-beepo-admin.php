@@ -15,6 +15,16 @@ class Beepo_Admin {
 	const SLUG = 'beepo';
 
 	/**
+	 * Beepo web app.
+	 */
+	const APP_URL = 'https://app.beepo.dev';
+
+	/**
+	 * Beepo on the App Store.
+	 */
+	const APP_STORE = 'https://apps.apple.com/app/id6846046842';
+
+	/**
 	 * Hooks.
 	 */
 	public static function init() {
@@ -98,9 +108,11 @@ class Beepo_Admin {
 				self::back( array( 'beepo_error' => 'token' ) );
 			}
 			update_option( Beepo_Settings::TOKEN, $token, false );
+			delete_transient( 'beepo_test_result' );
 		}
 		if ( ! empty( $_POST['beepo_forget_token'] ) ) {
 			delete_option( Beepo_Settings::TOKEN );
+			delete_transient( 'beepo_test_result' );
 		}
 		$secret = isset( $_POST['beepo_secret'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['beepo_secret'] ) ) ) : '';
 		if ( '' !== $secret && false === strpos( $secret, '•' ) ) {
@@ -171,7 +183,17 @@ class Beepo_Admin {
 		);
 		$result = Beepo_Client::send( Beepo_Queue::clean( $card ), 10 );
 		Beepo_Log::add( 'beepo.test', $card['title'], $result['ok'] ? 'sent' : 'failed', $result['code'], $result['error'] );
-		self::back( $result['ok'] ? array( 'beepo_test' => 'ok' ) : array( 'beepo_test' => 'fail' ) );
+		set_transient(
+			'beepo_test_result',
+			array(
+				'ok'    => (bool) $result['ok'],
+				'time'  => time(),
+				'title' => $card['title'],
+				'error' => $result['error'] ? $result['error'] : ( $result['code'] ? 'HTTP ' . $result['code'] : '' ),
+			),
+			DAY_IN_SECONDS
+		);
+		self::back( array( 'beepo_test' => $result['ok'] ? 'ok' : 'fail' ) );
 	}
 
 	/**
@@ -220,7 +242,12 @@ class Beepo_Admin {
 		if ( $flags['saved'] ) {
 			delete_transient( 'beepo_me' );
 		}
-		$errors = array(
+		$connected  = $token && is_array( $me ) && isset( $me['chat']['name'] );
+		$chat_url   = $connected && isset( $me['chat']['id'] ) ? self::APP_URL . '/chats/' . rawurlencode( (string) $me['chat']['id'] ) : self::APP_URL;
+		$test       = $connected ? get_transient( 'beepo_test_result' ) : false;
+		/* translators: %s: site name */
+		$test_title = sprintf( __( 'Test from %s', 'beepo' ), wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ) );
+		$errors     = array(
 			'token'   => __( 'That doesn’t look like a source token. It starts with beepo_tk_.', 'beepo' ),
 			'secret'  => __( 'That doesn’t look like a signing secret. It starts with beepo_sk_.', 'beepo' ),
 			'checkin' => __( 'That doesn’t look like a check-in URL. It looks like https://in.beepo.dev/c/…', 'beepo' ),
@@ -233,42 +260,115 @@ class Beepo_Admin {
 			<?php if ( $flags['saved'] ) : ?>
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Settings saved.', 'beepo' ); ?></p></div>
 			<?php endif; ?>
-			<?php if ( 'ok' === $flags['test'] ) : ?>
-				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Test card sent. It should be on your phone now.', 'beepo' ); ?></p></div>
-			<?php elseif ( 'fail' === $flags['test'] ) : ?>
-				<div class="notice notice-error"><p><?php esc_html_e( 'The test card wasn’t sent. The delivery log below says why.', 'beepo' ); ?></p></div>
-			<?php endif; ?>
 			<?php if ( isset( $errors[ $flags['error'] ] ) ) : ?>
 				<div class="notice notice-error"><p><?php echo esc_html( $errors[ $flags['error'] ] ); ?></p></div>
+			<?php endif; ?>
+
+			<?php if ( $connected ) : ?>
+				<div class="beepo-card">
+					<h2><?php esc_html_e( 'Connected to Beepo', 'beepo' ); ?></h2>
+					<p>
+						<?php
+						printf(
+							/* translators: %s: chat name */
+							esc_html__( 'Cards from this site go to the chat “%s”.', 'beepo' ),
+							esc_html( $me['chat']['name'] )
+						);
+						?>
+						<a href="<?php echo esc_url( $chat_url ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Open the chat', 'beepo' ); ?> ↗</a>
+					</p>
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="beepo-test">
+						<input type="hidden" name="action" value="beepo_test">
+						<?php wp_nonce_field( 'beepo_test' ); ?>
+						<?php submit_button( __( 'Send a test card to my phone', 'beepo' ), 'primary', 'beepo_send_test', false ); ?>
+						<span class="description">
+							<?php
+							printf(
+								/* translators: 1: card title, 2: chat name */
+								esc_html__( 'Sends a card called “%1$s” to “%2$s” right now.', 'beepo' ),
+								esc_html( $test_title ),
+								esc_html( $me['chat']['name'] )
+							);
+							?>
+						</span>
+					</form>
+					<?php if ( is_array( $test ) ) : ?>
+						<?php if ( $test['ok'] ) : ?>
+							<p class="beepo-ok">
+								<?php
+								printf(
+									/* translators: %s: time ago */
+									esc_html__( '✓ Test card sent %s ago. Check your phone.', 'beepo' ),
+									esc_html( human_time_diff( (int) $test['time'] ) )
+								);
+								?>
+							</p>
+							<p class="description">
+								<?php
+								printf(
+									/* translators: 1: App Store link, 2: web app link */
+									esc_html__( 'Not there? Make sure the Beepo app is on your phone (%1$s) and its notifications are on, or look in the chat on %2$s.', 'beepo' ),
+									'<a href="' . esc_url( self::APP_STORE ) . '" target="_blank" rel="noopener">' . esc_html__( 'iPhone', 'beepo' ) . '</a>',
+									'<a href="' . esc_url( $chat_url ) . '" target="_blank" rel="noopener">app.beepo.dev</a>'
+								);
+								?>
+							</p>
+						<?php else : ?>
+							<p class="beepo-bad">
+								<?php
+								printf(
+									/* translators: %s: error */
+									esc_html__( '✗ The test card wasn’t sent: %s', 'beepo' ),
+									esc_html( $test['error'] ? $test['error'] : __( 'no answer from Beepo', 'beepo' ) )
+								);
+								?>
+							</p>
+						<?php endif; ?>
+					<?php endif; ?>
+				</div>
 			<?php endif; ?>
 
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 				<input type="hidden" name="action" value="beepo_save">
 				<?php wp_nonce_field( 'beepo_save' ); ?>
 
-				<h2><?php esc_html_e( 'Connect', 'beepo' ); ?></h2>
-				<p>
-					<?php
-					printf(
-						/* translators: %s: link to Beepo */
-						esc_html__( 'In the Beepo app, press + › Add a source › My own code, name it after this site, and copy its keys here. No account yet? %s', 'beepo' ),
-						'<a href="https://beepo.dev" target="_blank" rel="noopener">' . esc_html__( 'Get Beepo', 'beepo' ) . '</a>'
-					);
-					?>
-				</p>
+				<?php if ( $connected ) : ?>
+					<h2><?php esc_html_e( 'Keys', 'beepo' ); ?></h2>
+				<?php else : ?>
+					<h2><?php esc_html_e( 'Connect in 3 steps', 'beepo' ); ?></h2>
+					<ol class="beepo-steps">
+						<li>
+							<strong><?php esc_html_e( 'Get Beepo on your phone.', 'beepo' ); ?></strong>
+							<a href="<?php echo esc_url( self::APP_STORE ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Download for iPhone', 'beepo' ); ?> ↗</a>
+							·
+							<a href="<?php echo esc_url( self::APP_URL ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Or use it in your browser', 'beepo' ); ?> ↗</a>
+							<br><span class="description"><?php esc_html_e( 'Free for 5,000 events a month. On Android, use the browser for now.', 'beepo' ); ?></span>
+						</li>
+						<li>
+							<strong><?php esc_html_e( 'Add this site in Beepo.', 'beepo' ); ?></strong>
+							<a class="button" href="<?php echo esc_url( self::APP_URL . '/new?start=script' ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Open Beepo: Add a source', 'beepo' ); ?> ↗</a>
+							<br><span class="description">
+								<?php
+								printf(
+									/* translators: %s: site name */
+									esc_html__( 'Name it “%s” and copy the token it shows. It starts with beepo_tk_.', 'beepo' ),
+									esc_html( wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ) )
+								);
+								?>
+							</span>
+						</li>
+						<li>
+							<strong><?php esc_html_e( 'Paste the token below and save.', 'beepo' ); ?></strong>
+							<?php esc_html_e( 'Then send a test card to check it reaches your phone.', 'beepo' ); ?>
+						</li>
+					</ol>
+				<?php endif; ?>
 				<table class="form-table" role="presentation">
 					<tr>
 						<th scope="row"><label for="beepo_token"><?php esc_html_e( 'Source token', 'beepo' ); ?></label></th>
 						<td>
 							<input name="beepo_token" id="beepo_token" type="text" class="regular-text code" autocomplete="off" value="<?php echo esc_attr( self::mask( $token ) ); ?>" placeholder="beepo_tk_…" <?php disabled( defined( 'BEEPO_TOKEN' ) ); ?>>
-							<?php if ( $token && is_array( $me ) && isset( $me['chat']['name'] ) ) : ?>
-								<p class="description beepo-ok">
-									<?php
-									/* translators: %s: chat name */
-									printf( esc_html__( 'Connected. Cards go to the chat “%s”.', 'beepo' ), esc_html( $me['chat']['name'] ) );
-									?>
-								</p>
-							<?php elseif ( $token && is_array( $me ) && isset( $me['error'] ) ) : ?>
+							<?php if ( $token && is_array( $me ) && isset( $me['error'] ) ) : ?>
 								<p class="description beepo-bad">
 									<?php
 									/* translators: %s: error */
@@ -292,7 +392,7 @@ class Beepo_Admin {
 								} elseif ( '' !== $secret ) {
 									esc_html_e( 'Buttons need the site to be reachable on https. Cards still link to wp-admin.', 'beepo' );
 								} else {
-									esc_html_e( 'Optional. With it, cards get buttons that act on this site, like Approve comment or Mark order complete.', 'beepo' );
+									esc_html_e( 'Optional. With it, cards get buttons that act on this site, like Approve comment or Mark order complete. In Beepo, open this site’s source and press Copy secret under Action buttons.', 'beepo' );
 								}
 								?>
 							</p>
@@ -305,7 +405,7 @@ class Beepo_Admin {
 						<th scope="row"><label for="checkin_url"><?php esc_html_e( 'Check-in URL', 'beepo' ); ?></label></th>
 						<td>
 							<input name="checkin_url" id="checkin_url" type="url" class="regular-text code" value="<?php echo esc_attr( $settings['checkin_url'] ); ?>" placeholder="https://in.beepo.dev/c/…">
-							<p class="description"><?php esc_html_e( 'Optional. Make a check-in in Beepo that expects a ping every 5 minutes. The site pings it, and Beepo tells you when the pings stop: the site is down or WP-Cron stopped.', 'beepo' ); ?></p>
+							<p class="description"><?php printf( /* translators: %s: link */ esc_html__( 'Optional. Beepo tells you when the site goes down or WP-Cron stops. %s, set it to every 5 minutes and paste its URL here.', 'beepo' ), '<a href="' . esc_url( self::APP_URL . '/new?start=checkin' ) . '" target="_blank" rel="noopener">' . esc_html__( 'Make a check-in in Beepo', 'beepo' ) . ' ↗</a>' ); ?></p>
 							<?php
 							$beat = get_option( 'beepo_heartbeat' );
 							if ( $settings['checkin_url'] && is_array( $beat ) ) :
@@ -420,13 +520,6 @@ class Beepo_Admin {
 				<?php submit_button( __( 'Save settings', 'beepo' ) ); ?>
 			</form>
 
-			<?php if ( $token ) : ?>
-				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
-					<input type="hidden" name="action" value="beepo_test">
-					<?php wp_nonce_field( 'beepo_test' ); ?>
-					<?php submit_button( __( 'Send a test card', 'beepo' ), 'secondary', 'submit', false ); ?>
-				</form>
-			<?php endif; ?>
 
 			<h2><?php esc_html_e( 'Delivery log', 'beepo' ); ?></h2>
 			<p class="description">
@@ -477,6 +570,11 @@ class Beepo_Admin {
 			.beepo-settings .beepo-off { opacity: .55; }
 			.beepo-settings .beepo-ok { color: #00733b; }
 			.beepo-settings .beepo-bad { color: #b32d2e; }
+			.beepo-settings .beepo-card { background: #fff; border: 1px solid #c3c4c7; border-left: 4px solid #00a32a; padding: 4px 20px 14px; max-width: 780px; margin: 16px 0; }
+			.beepo-settings .beepo-test { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 12px 0 4px; }
+			.beepo-settings .beepo-steps { max-width: 780px; margin-left: 1.4em; }
+			.beepo-settings .beepo-steps li { margin-bottom: 14px; line-height: 2; }
+			.beepo-settings .beepo-steps .button { margin-left: 6px; }
 		</style>
 		<?php
 	}
