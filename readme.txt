@@ -8,11 +8,13 @@ Stable tag: 0.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Phone alerts for PHP errors, security events, form entries, comments and WooCommerce, with buttons that act on your site.
+Phone alerts for crashes, failed emails, forms, comments, WooCommerce and bookings, with buttons that act on your site.
 
 == Description ==
 
 Beepo is a phone app for alerts from the apps and sites you run. This plugin sends your WordPress site's important moments to a Beepo chat, so you see them as cards on your phone instead of digging through email.
+
+What makes it different from an email or a plain push: cards have buttons that act on the site (approve a comment, complete an order, confirm a booking), signed with the site's own secret. Several sites can share one chat, and a team can share it too.
 
 **Site health**
 
@@ -86,6 +88,10 @@ Beepo open on another device? In the Beepo app, go to Add a source â€º A WordPre
 
 == Frequently Asked Questions ==
 
+= Do I need a Beepo account? What does it cost? =
+
+Yes, a Beepo account receives the cards. Making one is free, and the free plan includes 5,000 cards a month. Paid plans on beepo.dev raise that limit and add team features. Everything in this plugin works on every plan; nothing in it is locked.
+
 = Does it slow down my site? =
 
 No. Cards are sent after the page has gone to the visitor, and retried in the background if Beepo can't be reached.
@@ -104,7 +110,7 @@ If WP-Cron is turned off on your site, retries wait for a real cron job. Tools â
 
 == Screenshots ==
 
-1. Connect the site with a source token and signing secret from the Beepo app, and add an optional check-in URL.
+1. Connect the site with one button, or with a pairing code from the Beepo app.
 2. Pick what to send and how loud each alert is.
 3. The delivery log shows every card the site sent to Beepo.
 

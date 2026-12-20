@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Beepo – Phone alerts for your site
  * Plugin URI:        https://beepo.dev/recipes/wordpress
- * Description:       Get a push on your phone for what matters on your site: PHP errors, security events, form entries, comments, WooCommerce orders and stock. With buttons that act on the site.
+ * Description:       Get a push on your phone for what matters on your site: PHP errors, failed emails, security events, form entries, comments, WooCommerce orders and bookings. With buttons that act on the site.
  * Version:           0.3.0
  * Requires at least: 6.5
  * Requires PHP:      7.4
