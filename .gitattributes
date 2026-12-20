@@ -1,0 +1,8 @@
+# Keep Composer/GitHub zip downloads the same as the wordpress.org build (see .distignore).
+/.github export-ignore
+/.wordpress-org export-ignore
+/tests export-ignore
+/.distignore export-ignore
+/.gitignore export-ignore
+/.gitattributes export-ignore
+/README.md export-ignore
