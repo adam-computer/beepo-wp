@@ -79,6 +79,15 @@ class Beepo_Enroll {
 	}
 
 	/**
+	 * Asks Beepo whether the token from a key join still works. A 401 makes Beepo_Client::me() call token_gone().
+	 */
+	public static function check_token() {
+		if ( Beepo_Settings::connected() && '' !== (string) get_option( self::JOINED, '' ) ) {
+			Beepo_Client::me();
+		}
+	}
+
+	/**
 	 * Beepo no longer knows this site's token (its chat or source was deleted). A site that joined with a
 	 * key forgets the dead keys and joins again with its key, or shows why it can't.
 	 */
@@ -157,6 +166,8 @@ class Beepo_Enroll {
 	 */
 	public static function soon() {
 		delete_transient( self::WAIT );
+		// A new key on a site that joined before: its old keys may be dead.
+		self::check_token();
 		if ( ! wp_next_scheduled( 'beepo_enroll' ) ) {
 			wp_schedule_single_event( time() + 5, 'beepo_enroll' );
 		}

@@ -121,6 +121,8 @@ class Beepo_Plugin {
 		// A key set before activation (the zip with the key inside, wp-config, the key plugin): join now,
 		// in this request, so a site with WP-Cron turned off joins too. Cron tries again if this fails.
 		if ( '' !== Beepo_Enroll::key() ) {
+			// Keys from an earlier join may point at a source Beepo has since deleted: check before trusting them.
+			Beepo_Enroll::check_token();
 			if ( null === Beepo_Enroll::run() ) {
 				Beepo_Enroll::soon();
 			}
