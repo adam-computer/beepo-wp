@@ -14,6 +14,8 @@ defined( 'ABSPATH' ) || exit;
 class Beepo_Dashboard {
 
 	const HOOK = 'beepo_dashboard_report';
+	/** Cache of what Beepo knows about this dashboard's chat. */
+	const AGENCY = 'beepo_agency';
 
 	/**
 	 * Hooks.
@@ -78,5 +80,98 @@ class Beepo_Dashboard {
 				'body'    => wp_json_encode( $info ),
 			)
 		);
+	}
+
+	/**
+	 * The client sites MainWP manages, not suspended, by name.
+	 *
+	 * @return array<int, array{name: string, url: string}>
+	 */
+	public static function sites() {
+		global $wpdb;
+		if ( null === self::info() ) {
+			return array();
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- MainWP's own table, read on the settings page only.
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT name, url FROM %i WHERE suspended = 0 ORDER BY name', $wpdb->prefix . 'mainwp_wp' ) );
+		$out  = array();
+		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+			$out[] = array(
+				'name' => (string) $row->name,
+				'url'  => (string) $row->url,
+			);
+		}
+		return $out;
+	}
+
+	/**
+	 * A site address without scheme, www and trailing slash, to match MainWP's URLs with Beepo's.
+	 *
+	 * @param string $url Address.
+	 * @return string
+	 */
+	public static function same( $url ) {
+		$url = strtolower( trim( (string) $url ) );
+		$url = preg_replace( '#^https?://(www\.)?#', '', $url );
+		return rtrim( (string) $url, '/' );
+	}
+
+	/**
+	 * What Beepo knows about this dashboard's chat: its agency key (hint only) and the client sites that joined.
+	 * Cached for a minute.
+	 *
+	 * @return array|WP_Error
+	 */
+	public static function agency() {
+		$cached = get_transient( self::AGENCY );
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+		$body = self::call( 'GET' );
+		if ( ! is_wp_error( $body ) ) {
+			set_transient( self::AGENCY, $body, MINUTE_IN_SECONDS );
+		}
+		return $body;
+	}
+
+	/**
+	 * The chat's agency key and a download link for Beepo with the key inside. Makes the key if the chat has none.
+	 *
+	 * @return array|WP_Error
+	 */
+	public static function agency_key() {
+		delete_transient( self::AGENCY );
+		return self::call( 'POST' );
+	}
+
+	/**
+	 * Calls /v1/connect/wordpress/agency with this site's token.
+	 *
+	 * @param string $method GET or POST.
+	 * @return array|WP_Error
+	 */
+	private static function call( $method ) {
+		$token = Beepo_Settings::token();
+		if ( '' === $token ) {
+			return new WP_Error( 'beepo_agency', __( 'This dashboard isn’t connected to Beepo.', 'beepo' ) );
+		}
+		$response = wp_remote_request(
+			Beepo_Settings::api_url() . '/v1/connect/wordpress/agency',
+			array(
+				'method'  => $method,
+				'timeout' => 10,
+				'headers' => array( 'Authorization' => 'Bearer ' . $token ),
+			)
+		);
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		$body = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+		if ( 200 !== $code || ! is_array( $body ) ) {
+			$message = is_array( $body ) && isset( $body['error'] ) ? (string) $body['error'] : sprintf( 'HTTP %d', $code );
+			return new WP_Error( 'beepo_agency', $message );
+		}
+		return $body;
 	}
 }

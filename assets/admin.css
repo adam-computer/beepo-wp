@@ -26,3 +26,30 @@
 .beepo-settings .beepo-elsewhere { margin: 16px 0; color: #50575e; }
 .beepo-settings .beepo-elsewhere summary { cursor: pointer; }
 .beepo-settings .beepo-elsewhere ul { margin: 8px 0 0 18px; list-style: disc; }
+.beepo-settings .beepo-connect h2 { font-size: 1.35em; }
+.beepo-settings .beepo-gets { margin: 10px 0 16px; }
+.beepo-settings .beepo-gets li { position: relative; padding-left: 24px; margin-bottom: 6px; }
+.beepo-settings .beepo-gets li::before { content: "✓"; position: absolute; left: 0; color: #00a32a; font-weight: 700; }
+.beepo-settings .beepo-connect-go { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 8px 0 4px; }
+.beepo-settings .beepo-ways { display: flex; gap: 6px 14px; align-items: baseline; flex-wrap: wrap; margin-top: 14px; color: #50575e; }
+.beepo-settings .beepo-way summary { cursor: pointer; color: #2271b1; text-decoration: underline; }
+.beepo-settings .beepo-way[open] { flex-basis: 100%; }
+.beepo-settings .beepo-way .beepo-pair { border-top: 0; margin-top: 8px; padding-top: 0; }
+.beepo-settings .beepo-own { margin-top: 14px; }
+.beepo-settings .beepo-app-line { margin-top: 16px; }
+.beepo-settings .beepo-eyebrow { margin: 14px 0 0; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #2271b1; }
+.beepo-settings .beepo-steps-card h2 { margin-top: 4px; }
+.beepo-settings .beepo-checklist { list-style: none; margin: 12px 0 0; padding: 0; }
+.beepo-settings .beepo-checklist > li { display: flex; gap: 14px; padding: 14px 0; border-top: 1px solid #f0f0f1; margin: 0; }
+.beepo-settings .beepo-checklist > li > div { flex: 1; min-width: 0; }
+.beepo-settings .beepo-checklist p { margin: 4px 0 8px; }
+.beepo-settings .beepo-num { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 2px solid #2271b1; color: #2271b1; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+.beepo-settings .is-done .beepo-num { background: #00a32a; border-color: #00a32a; color: #fff; }
+.beepo-settings .is-later { opacity: .5; }
+.beepo-settings .is-later .beepo-num { border-color: #8c8f94; color: #8c8f94; }
+.beepo-settings .beepo-row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.beepo-settings .beepo-inline { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.beepo-settings .beepo-keyline { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.beepo-settings .beepo-progress-label { font-weight: 600; }
+.beepo-settings .beepo-progress { height: 8px; background: #f0f0f1; border-radius: 4px; overflow: hidden; max-width: 420px; margin: 4px 0 8px; }
+.beepo-settings .beepo-progress span { display: block; height: 100%; background: #00a32a; }

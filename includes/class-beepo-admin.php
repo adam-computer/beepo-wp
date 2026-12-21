@@ -41,6 +41,8 @@ class Beepo_Admin {
 		add_action( 'admin_post_beepo_disconnect', array( __CLASS__, 'disconnect' ) );
 		add_action( 'admin_post_beepo_site_moved', array( __CLASS__, 'site_moved' ) );
 		add_action( 'admin_post_beepo_forget_copy', array( __CLASS__, 'forget_copy' ) );
+		add_action( 'admin_post_beepo_agency_zip', array( __CLASS__, 'agency_zip' ) );
+		add_action( 'admin_post_beepo_agency_key', array( __CLASS__, 'agency_key' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'copy_notice' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'connect_notice' ) );
 		add_action( 'wp_ajax_beepo_dismiss', array( __CLASS__, 'dismiss' ) );
@@ -479,6 +481,50 @@ class Beepo_Admin {
 	}
 
 	/**
+	 * MainWP Dashboard step 2: downloads Beepo with the chat's agency key inside, from Beepo.
+	 */
+	public static function agency_zip() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You can’t do that.', 'beepo' ) );
+		}
+		check_admin_referer( 'beepo_agency_zip' );
+		$body = Beepo_Dashboard::agency_key();
+		$url  = is_array( $body ) && isset( $body['download_url'] ) ? (string) $body['download_url'] : '';
+		if ( is_wp_error( $body ) || 0 !== strpos( $url, 'https://' ) ) {
+			self::agency_failed( $body );
+		}
+		// phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- Beepo's own signed download link.
+		wp_redirect( $url );
+		exit;
+	}
+
+	/**
+	 * MainWP Dashboard step 2, for sites that already have Beepo: shows the agency key once.
+	 */
+	public static function agency_key() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You can’t do that.', 'beepo' ) );
+		}
+		check_admin_referer( 'beepo_agency_key' );
+		$body = Beepo_Dashboard::agency_key();
+		if ( is_wp_error( $body ) || ! isset( $body['key'] ) ) {
+			self::agency_failed( $body );
+		}
+		set_transient( 'beepo_agency_shown_' . get_current_user_id(), (string) $body['key'], 5 * MINUTE_IN_SECONDS );
+		self::back( array( 'beepo_key' => 1 ) );
+	}
+
+	/**
+	 * Back to the page with why Beepo didn't give the agency key.
+	 *
+	 * @param array|WP_Error $body Answer.
+	 */
+	private static function agency_failed( $body ) {
+		set_transient( 'beepo_connect_error', is_wp_error( $body ) ? $body->get_error_message() : __( 'Beepo didn’t answer.', 'beepo' ), 5 * MINUTE_IN_SECONDS );
+		self::back( array( 'beepo_connect_failed' => 1 ) );
+	}
+
+	/**
 	 * Forgets the keys. The source stays in Beepo until it is deleted there.
 	 */
 	public static function disconnect() {
@@ -499,7 +545,213 @@ class Beepo_Admin {
 			);
 		}
 		Beepo_Settings::forget_keys();
+		delete_transient( Beepo_Dashboard::AGENCY );
 		self::back( array( 'beepo_disconnected' => 1 ) );
+	}
+
+	/**
+	 * The big Connect to Beepo button, or how to pair when wp-admin is on another address.
+	 *
+	 * @param bool $same_host Whether wp-admin is on the site's own address.
+	 */
+	private static function connect_form( $same_host ) {
+		if ( ! $same_host ) {
+			?>
+			<p><?php esc_html_e( 'This site’s admin is on a different address than the site itself, so connect it with a pairing code: in the Beepo app, Add a source › A WordPress site › Get a pairing code, then type it below.', 'beepo' ); ?></p>
+			<?php
+			self::pair_form();
+			return;
+		}
+		?>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="beepo-connect-go">
+			<input type="hidden" name="action" value="beepo_connect">
+			<?php wp_nonce_field( 'beepo_connect' ); ?>
+			<?php submit_button( __( 'Connect to Beepo', 'beepo' ), 'primary hero', 'beepo_connect_go', false ); ?>
+			<span class="description"><?php esc_html_e( 'Sign in or make a free account, pick a chat, done.', 'beepo' ); ?></span>
+		</form>
+		<?php
+	}
+
+	/**
+	 * The pairing code field.
+	 */
+	private static function pair_form() {
+		?>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="beepo-pair">
+			<input type="hidden" name="action" value="beepo_pair">
+			<?php wp_nonce_field( 'beepo_pair' ); ?>
+			<input name="beepo_pair_code" id="beepo_pair_code" type="text" class="code" autocomplete="off" placeholder="K7Q4-M2XD" maxlength="20" aria-label="<?php esc_attr_e( 'Pairing code', 'beepo' ); ?>">
+			<?php submit_button( __( 'Pair', 'beepo' ), 'secondary', 'beepo_pair_go', false ); ?>
+			<span class="description"><?php esc_html_e( 'In the Beepo app: Add a source › A WordPress site › Get a pairing code.', 'beepo' ); ?></span>
+		</form>
+		<?php
+	}
+
+	/**
+	 * "Other ways": a pairing code and an agency key, folded until tapped.
+	 *
+	 * @param bool $same_host   Whether wp-admin is on the site's own address (else pairing is already shown).
+	 * @param bool $with_key    Whether to offer the agency key field.
+	 */
+	private static function other_ways( $same_host, $with_key ) {
+		if ( ! $same_host && ! $with_key ) {
+			return;
+		}
+		?>
+		<div class="beepo-ways">
+			<span class="beepo-ways-label"><?php esc_html_e( 'Other ways:', 'beepo' ); ?></span>
+			<?php if ( $same_host ) : ?>
+				<details class="beepo-way">
+					<summary><?php esc_html_e( 'I have a pairing code', 'beepo' ); ?></summary>
+					<?php self::pair_form(); ?>
+				</details>
+			<?php endif; ?>
+			<?php if ( $with_key ) : ?>
+				<details class="beepo-way">
+					<summary><?php esc_html_e( 'I have an agency key', 'beepo' ); ?></summary>
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="beepo-pair">
+						<input type="hidden" name="action" value="beepo_join_key">
+						<?php wp_nonce_field( 'beepo_join_key' ); ?>
+						<input name="beepo_join_key" id="beepo_join_key" type="text" class="code regular-text" autocomplete="off" placeholder="beepo_wpk_…" maxlength="80" aria-label="<?php esc_attr_e( 'Agency key', 'beepo' ); ?>">
+						<?php submit_button( __( 'Join', 'beepo' ), 'secondary', 'beepo_join_key_go', false ); ?>
+						<span class="description"><?php esc_html_e( 'From the agency that looks after this site. It sends this site’s cards to their Beepo chat.', 'beepo' ); ?></span>
+					</form>
+				</details>
+			<?php endif; ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * A MainWP Dashboard's three steps: connect, put Beepo on the client sites, watch them join.
+	 *
+	 * @param bool        $connected Whether this dashboard is connected.
+	 * @param array|false $me        /v1/me answer.
+	 * @param bool        $same_host Whether wp-admin is on the site's own address.
+	 */
+	private static function dashboard_steps( $connected, $me, $same_host ) {
+		$sites  = Beepo_Dashboard::sites();
+		$agency = $connected ? Beepo_Dashboard::agency() : null;
+		$joined = is_array( $agency ) && isset( $agency['joined'] ) && is_array( $agency['joined'] ) ? $agency['joined'] : array();
+		$in     = array();
+		foreach ( $joined as $row ) {
+			$in[ Beepo_Dashboard::same( isset( $row['site'] ) ? $row['site'] : '' ) ] = true;
+		}
+		$missing = array();
+		$count   = 0;
+		foreach ( $sites as $site ) {
+			if ( isset( $in[ Beepo_Dashboard::same( $site['url'] ) ] ) ) {
+				++$count;
+			} else {
+				$missing[] = '' !== $site['name'] ? $site['name'] : $site['url'];
+			}
+		}
+		$total = count( $sites );
+		$shown = $connected ? get_transient( 'beepo_agency_shown_' . get_current_user_id() ) : false;
+		if ( $shown ) {
+			delete_transient( 'beepo_agency_shown_' . get_current_user_id() );
+		}
+		$step = ! $connected ? 1 : ( $total > 0 && $count >= $total ? 4 : 2 );
+		?>
+		<div class="beepo-card beepo-connect beepo-steps-card">
+			<p class="beepo-eyebrow"><?php esc_html_e( 'MainWP Dashboard found', 'beepo' ); ?></p>
+			<h2><?php esc_html_e( 'Get your client sites into Beepo in 3 steps', 'beepo' ); ?></h2>
+			<ol class="beepo-checklist">
+				<li class="<?php echo $connected ? 'is-done' : 'is-now'; ?>">
+					<span class="beepo-num" aria-hidden="true"><?php echo $connected ? '✓' : '1'; ?></span>
+					<div>
+						<?php if ( $connected ) : ?>
+							<strong>
+								<?php
+								/* translators: %s: chat name */
+								printf( esc_html__( 'Dashboard connected to “%s”', 'beepo' ), esc_html( $me['chat']['name'] ) );
+								?>
+							</strong>
+							<p class="description"><?php esc_html_e( 'Client sites that join send their cards to this chat too.', 'beepo' ); ?></p>
+						<?php else : ?>
+							<strong><?php esc_html_e( 'Connect this dashboard', 'beepo' ); ?></strong>
+							<p class="description"><?php esc_html_e( 'Pick or make the chat for all your client sites, for example “Client sites”.', 'beepo' ); ?></p>
+							<?php self::connect_form( $same_host ); ?>
+						<?php endif; ?>
+					</div>
+				</li>
+				<li class="<?php echo 1 === $step ? 'is-later' : ( 4 === $step ? 'is-done' : 'is-now' ); ?>">
+					<span class="beepo-num" aria-hidden="true"><?php echo 4 === $step ? '✓' : '2'; ?></span>
+					<div>
+						<strong><?php esc_html_e( 'Put Beepo on your client sites', 'beepo' ); ?></strong>
+						<?php if ( 1 === $step ) : ?>
+							<p class="description"><?php esc_html_e( 'One zip with your key inside, installed from MainWP.', 'beepo' ); ?></p>
+						<?php else : ?>
+							<p class="description"><?php esc_html_e( 'This zip is Beepo with your agency key inside. In MainWP › Plugins › Install, upload it, pick your client sites, tick Activate and install. Each site joins this chat by itself.', 'beepo' ); ?></p>
+							<div class="beepo-row">
+								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+									<input type="hidden" name="action" value="beepo_agency_zip">
+									<?php wp_nonce_field( 'beepo_agency_zip' ); ?>
+									<?php submit_button( __( 'Download Beepo with your key', 'beepo' ), 4 === $step ? 'secondary' : 'primary', 'beepo_agency_zip_go', false ); ?>
+								</form>
+								<a href="<?php echo esc_url( admin_url( 'admin.php?page=PluginsInstall' ) ); ?>"><?php esc_html_e( 'Open MainWP › Plugins › Install', 'beepo' ); ?> ↗</a>
+							</div>
+							<?php if ( $shown ) : ?>
+								<p class="beepo-keyline">
+									<input type="text" class="code regular-text" readonly value="<?php echo esc_attr( $shown ); ?>" onfocus="this.select()" aria-label="<?php esc_attr_e( 'Agency key', 'beepo' ); ?>">
+									<span class="description"><?php esc_html_e( 'Paste it on a site that already has Beepo: Settings › Beepo › Other ways › I have an agency key. It’s shown once; press again to see it later.', 'beepo' ); ?></span>
+								</p>
+							<?php else : ?>
+								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="beepo-inline">
+									<input type="hidden" name="action" value="beepo_agency_key">
+									<?php wp_nonce_field( 'beepo_agency_key' ); ?>
+									<span class="description"><?php esc_html_e( 'Sites that already have Beepo?', 'beepo' ); ?></span>
+									<button type="submit" class="button-link"><?php esc_html_e( 'Copy the key instead', 'beepo' ); ?></button>
+								</form>
+							<?php endif; ?>
+						<?php endif; ?>
+					</div>
+				</li>
+				<li class="<?php echo 1 === $step ? 'is-later' : ( 4 === $step ? 'is-done' : 'is-now' ); ?>">
+					<span class="beepo-num" aria-hidden="true"><?php echo 4 === $step ? '✓' : '3'; ?></span>
+					<div>
+						<strong><?php esc_html_e( 'Watch them join', 'beepo' ); ?></strong>
+						<?php if ( 1 === $step ) : ?>
+							<p class="description"><?php esc_html_e( 'See which client sites made it into Beepo.', 'beepo' ); ?></p>
+						<?php elseif ( is_wp_error( $agency ) ) : ?>
+							<p class="beepo-bad">
+								<?php
+								/* translators: %s: reason */
+								echo esc_html( sprintf( __( 'Couldn’t ask Beepo which sites joined: %s', 'beepo' ), $agency->get_error_message() ) );
+								?>
+							</p>
+						<?php elseif ( 0 === $total ) : ?>
+							<p class="description"><?php esc_html_e( 'MainWP has no client sites yet. Add them in MainWP first.', 'beepo' ); ?></p>
+						<?php else : ?>
+							<p class="beepo-progress-label">
+								<?php
+								/* translators: 1: sites that joined, 2: all client sites */
+								printf( esc_html__( '%1$d of %2$d client sites joined', 'beepo' ), (int) $count, (int) $total );
+								?>
+							</p>
+							<div class="beepo-progress" role="progressbar" aria-valuemin="0" aria-valuemax="<?php echo (int) $total; ?>" aria-valuenow="<?php echo (int) $count; ?>"><span style="width: <?php echo (int) round( 100 * $count / $total ); ?>%"></span></div>
+							<?php if ( $missing ) : ?>
+								<p class="description">
+									<?php
+									$list = array_slice( $missing, 0, 6 );
+									$more = count( $missing ) - count( $list );
+									echo esc_html__( 'Not yet:', 'beepo' ) . ' ' . esc_html( implode( ', ', $list ) );
+									if ( $more > 0 ) {
+										/* translators: %d: number of other sites */
+										echo ' ' . esc_html( sprintf( _n( 'and %d more', 'and %d more', $more, 'beepo' ), $more ) );
+									}
+									?>
+								</p>
+								<p class="description"><?php esc_html_e( 'A site joins a few minutes after Beepo is activated on it.', 'beepo' ); ?> <a href="<?php echo esc_url( self::page_url() ); ?>"><?php esc_html_e( 'Refresh', 'beepo' ); ?></a></p>
+							<?php else : ?>
+								<p class="beepo-ok"><?php esc_html_e( '✓ All client sites joined.', 'beepo' ); ?></p>
+							<?php endif; ?>
+						<?php endif; ?>
+					</div>
+				</li>
+			</ol>
+		</div>
+		<?php
 	}
 
 	/**
@@ -867,6 +1119,7 @@ class Beepo_Admin {
 		$agency_key   = Beepo_Enroll::key();
 		$joined_chat  = (string) get_option( Beepo_Enroll::JOINED, '' );
 		$enroll_error = get_option( Beepo_Enroll::ERROR );
+		$dash         = '' === $copy_of ? Beepo_Dashboard::info() : null;
 		?>
 		<div class="wrap beepo-settings">
 			<h1><?php esc_html_e( 'Beepo', 'beepo' ); ?></h1>
@@ -904,21 +1157,37 @@ class Beepo_Admin {
 			</nav>
 
 			<?php if ( 'connection' === $tab ) : ?>
+			<?php
+			if ( null !== $dash ) {
+				self::dashboard_steps( $connected, $me, $same_host );
+			}
+			?>
 			<?php if ( $connected ) : ?>
 				<div class="beepo-card">
-					<h2><?php esc_html_e( 'Connected to Beepo', 'beepo' ); ?></h2>
-					<p>
-						<?php
-						printf(
+					<?php if ( '' !== $joined_chat && null === $dash ) : ?>
+						<h2><?php esc_html_e( 'Connected. Your agency gets this site’s cards.', 'beepo' ); ?></h2>
+						<p>
+							<?php
+							printf(
+								/* translators: %s: chat name */
+								esc_html__( 'Joined “%s” with an agency key, so when this site goes down, needs updates or hits an error, the people in that Beepo chat hear about it.', 'beepo' ),
+								esc_html( $me['chat']['name'] )
+							);
+							?>
+						</p>
+					<?php else : ?>
+						<h2>
+							<?php
 							/* translators: %s: chat name */
-							esc_html__( 'Cards from this site go to the chat “%s”.', 'beepo' ),
-							esc_html( $me['chat']['name'] )
-						);
-						?>
-						<a href="<?php echo esc_url( $chat_url ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Open the chat', 'beepo' ); ?> ↗</a>
-					</p>
-					<?php if ( '' !== $joined_chat ) : ?>
-						<p class="description"><?php esc_html_e( 'Joined with your agency key.', 'beepo' ); ?></p>
+							printf( esc_html__( 'Connected. Cards go to “%s”.', 'beepo' ), esc_html( $me['chat']['name'] ) );
+							?>
+						</h2>
+						<p>
+							<a href="<?php echo esc_url( $chat_url ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Open the chat', 'beepo' ); ?> ↗</a>
+							<?php if ( null === $dash ) : ?>
+								· <a href="<?php echo esc_url( self::page_url( array( 'tab' => 'cards' ) ) ); ?>"><?php esc_html_e( 'Choose which cards you get', 'beepo' ); ?></a>
+							<?php endif; ?>
+						</p>
 					<?php endif; ?>
 					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="beepo-test">
 						<input type="hidden" name="action" value="beepo_test">
@@ -1033,79 +1302,51 @@ class Beepo_Admin {
 				</div>
 			<?php endif; ?>
 
-			<?php if ( ! $connected && '' === $copy_of ) : ?>
+			<?php if ( ! $connected && '' === $copy_of && null === $dash ) : ?>
 				<div class="beepo-card beepo-connect">
-					<h2><?php esc_html_e( 'Connect this site', 'beepo' ); ?></h2>
-					<?php if ( null !== Beepo_Dashboard::info() ) : ?>
-						<p class="beepo-dashboard-hint"><strong><?php esc_html_e( 'This is a MainWP Dashboard.', 'beepo' ); ?></strong> <?php esc_html_e( 'Press Connect to Beepo and pick the chat your client sites use, so their downtime and updates land in one place. Then put the agency key on your client sites from MainWP › Plugins.', 'beepo' ); ?></p>
-					<?php endif; ?>
 					<?php if ( '' !== $agency_key ) : ?>
-						<div class="beepo-agency">
-							<?php if ( Beepo_Enroll::paused( $agency_key ) ) : ?>
-								<p><?php esc_html_e( 'This site has an agency key, paused after Disconnect.', 'beepo' ); ?></p>
-							<?php elseif ( is_array( $enroll_error ) ) : ?>
-								<p class="beepo-bad">
-									<?php
-									/* translators: %s: reason */
-									echo esc_html( sprintf( __( 'This site has an agency key, but it couldn’t join: %s', 'beepo' ), $enroll_error['error'] ) );
-									?>
-								</p>
-							<?php else : ?>
-								<p><?php esc_html_e( 'This site has an agency key and joins your Beepo chat by itself within a few minutes.', 'beepo' ); ?></p>
-							<?php endif; ?>
-							<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
-								<input type="hidden" name="action" value="beepo_enroll">
-								<?php wp_nonce_field( 'beepo_enroll' ); ?>
-								<?php submit_button( __( 'Join with the agency key', 'beepo' ), 'primary', 'beepo_enroll_go', false ); ?>
-							</form>
-							<p class="description"><?php esc_html_e( 'Or connect it on its own:', 'beepo' ); ?></p>
-						</div>
-					<?php endif; ?>
-					<?php if ( $same_host ) : ?>
-					<p><?php esc_html_e( 'Sign in to Beepo, pick the chat for this site’s cards, and you’re back here. No keys to copy.', 'beepo' ); ?></p>
-					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
-						<input type="hidden" name="action" value="beepo_connect">
-						<?php wp_nonce_field( 'beepo_connect' ); ?>
-						<?php submit_button( __( 'Connect to Beepo', 'beepo' ), 'primary hero', 'beepo_connect_go', false ); ?>
-					</form>
-					<?php else : ?>
-					<p><?php esc_html_e( 'This site’s admin is on a different address than the site itself, so connect it with a pairing code: in the Beepo app, Add a source › A WordPress site › Get a pairing code, then type it below.', 'beepo' ); ?></p>
-					<?php endif; ?>
-					<p class="description">
-						<?php
-						printf(
-							/* translators: 1: App Store link, 2: web app link */
-							esc_html__( 'No account yet? You can make one on the next page, free for 5,000 events a month. Cards arrive in the Beepo app: %1$s, or %2$s.', 'beepo' ),
-							'<a href="' . esc_url( self::APP_STORE ) . '" target="_blank" rel="noopener">' . esc_html__( 'download it for iPhone', 'beepo' ) . ' ↗</a>',
-							'<a href="' . esc_url( self::APP_URL ) . '" target="_blank" rel="noopener">' . esc_html__( 'use it in your browser', 'beepo' ) . ' ↗</a>'
-						);
-						?>
-					</p>
-					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="beepo-pair">
-						<input type="hidden" name="action" value="beepo_pair">
-						<?php wp_nonce_field( 'beepo_pair' ); ?>
-						<label for="beepo_pair_code"><strong><?php esc_html_e( 'Have a pairing code?', 'beepo' ); ?></strong></label>
-						<input name="beepo_pair_code" id="beepo_pair_code" type="text" class="code" autocomplete="off" placeholder="K7Q4-M2XD" maxlength="20">
-						<?php submit_button( __( 'Pair', 'beepo' ), 'secondary', 'beepo_pair_go', false ); ?>
-						<span class="description"><?php esc_html_e( 'For when Beepo is open on another device: in the app, Add a source › A WordPress site › Get a pairing code.', 'beepo' ); ?></span>
-					</form>
-					<?php if ( '' === $agency_key ) : ?>
-						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="beepo-pair beepo-join-key">
-							<input type="hidden" name="action" value="beepo_join_key">
-							<?php wp_nonce_field( 'beepo_join_key' ); ?>
-							<label for="beepo_join_key"><strong><?php esc_html_e( 'Connecting many client sites?', 'beepo' ); ?></strong></label>
-							<input name="beepo_join_key" id="beepo_join_key" type="text" class="code regular-text" autocomplete="off" placeholder="beepo_wpk_…" maxlength="80">
-							<?php submit_button( __( 'Join', 'beepo' ), 'secondary', 'beepo_join_key_go', false ); ?>
-							<span class="description">
+						<h2><?php esc_html_e( 'This site has an agency key', 'beepo' ); ?></h2>
+						<?php if ( Beepo_Enroll::paused( $agency_key ) ) : ?>
+							<p><?php esc_html_e( 'It’s paused after Disconnect. Press Join to send this site’s cards to the agency’s chat again.', 'beepo' ); ?></p>
+						<?php elseif ( is_array( $enroll_error ) ) : ?>
+							<p class="beepo-bad">
 								<?php
-								printf(
-									/* translators: %s: link to the agency key guide */
-									esc_html__( 'Paste the agency key from Beepo (Add a source › A WordPress site › Many client sites). For many sites at once, use the key plugin or a wp-config line instead: %s', 'beepo' ),
-									'<a href="https://docs.beepo.dev/guides/wordpress#many-client-sites-agency-keys" target="_blank" rel="noopener">' . esc_html__( 'how', 'beepo' ) . ' ↗</a>'
-								);
+								/* translators: %s: reason */
+								echo esc_html( sprintf( __( 'It couldn’t join: %s', 'beepo' ), $enroll_error['error'] ) );
 								?>
-							</span>
+							</p>
+						<?php else : ?>
+							<p><?php esc_html_e( 'It joins the agency’s Beepo chat by itself within a few minutes. Press Join to do it now.', 'beepo' ); ?></p>
+						<?php endif; ?>
+						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="beepo-connect-go">
+							<input type="hidden" name="action" value="beepo_enroll">
+							<?php wp_nonce_field( 'beepo_enroll' ); ?>
+							<?php submit_button( __( 'Join with the agency key', 'beepo' ), 'primary hero', 'beepo_enroll_go', false ); ?>
 						</form>
+						<details class="beepo-way beepo-own">
+							<summary><?php esc_html_e( 'Connect it to your own Beepo instead', 'beepo' ); ?></summary>
+							<?php self::connect_form( $same_host ); ?>
+							<?php self::other_ways( $same_host, false ); ?>
+						</details>
+					<?php else : ?>
+						<h2><?php esc_html_e( 'Get a push on your phone when this site needs you', 'beepo' ); ?></h2>
+						<ul class="beepo-gets">
+							<li><?php esc_html_e( 'The site goes down or comes back', 'beepo' ); ?></li>
+							<li><?php esc_html_e( 'New orders, form entries and comments', 'beepo' ); ?></li>
+							<li><?php esc_html_e( 'Failed logins, updates and plugin errors', 'beepo' ); ?></li>
+						</ul>
+						<?php self::connect_form( $same_host ); ?>
+						<?php self::other_ways( $same_host, true ); ?>
+						<p class="description beepo-app-line">
+							<?php
+							printf(
+								/* translators: 1: App Store link, 2: web app link */
+								esc_html__( 'Free for 5,000 events a month. Cards arrive in the Beepo app for %1$s or %2$s.', 'beepo' ),
+								'<a href="' . esc_url( self::APP_STORE ) . '" target="_blank" rel="noopener">' . esc_html__( 'iPhone', 'beepo' ) . ' ↗</a>',
+								'<a href="' . esc_url( self::APP_URL ) . '" target="_blank" rel="noopener">' . esc_html__( 'your browser', 'beepo' ) . ' ↗</a>'
+							);
+							?>
+						</p>
 					<?php endif; ?>
 				</div>
 			<?php endif; ?>
