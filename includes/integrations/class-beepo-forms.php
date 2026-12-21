@@ -100,6 +100,7 @@ class Beepo_Forms extends Beepo_Integration {
 	 */
 	public function register() {
 		add_action( 'wpcf7_mail_sent', array( $this, 'cf7' ) );
+		add_action( 'wpcf7_mail_failed', array( $this, 'cf7_mail_failed' ) );
 		add_action( 'wpforms_process_complete', array( $this, 'wpforms' ), 20, 4 );
 		add_action( 'gform_after_submission', array( $this, 'gravity' ), 20, 2 );
 		add_action( 'elementor_pro/forms/new_record', array( $this, 'elementor' ), 20, 2 );
@@ -112,7 +113,7 @@ class Beepo_Forms extends Beepo_Integration {
 	 *
 	 * @param WPCF7_ContactForm $form Form.
 	 */
-	public function cf7( $form ) {
+	public function cf7( $form, $mail_failed = false ) {
 		if ( ! $this->on( 'form.entry' ) || ! class_exists( 'WPCF7_Submission' ) ) {
 			return;
 		}
@@ -125,7 +126,17 @@ class Beepo_Forms extends Beepo_Integration {
 			}
 			$fields[ $this->label_from_name( (string) $name ) ] = $value;
 		}
-		$this->send( 'Contact Form 7', $form->title(), $fields, admin_url( 'admin.php?page=wpcf7&post=' . $form->id() . '&action=edit' ), 'cf7-' . $form->id() );
+		$this->send( 'Contact Form 7', $form->title(), $fields, admin_url( 'admin.php?page=wpcf7&post=' . $form->id() . '&action=edit' ), 'cf7-' . $form->id(), '', $mail_failed );
+	}
+
+	/**
+	 * Contact Form 7 couldn't send its email. The entry still comes to the phone, because Contact Form 7 keeps no
+	 * copy of its own (unless Flamingo is installed) and this card may be the only one.
+	 *
+	 * @param WPCF7_ContactForm $form Form.
+	 */
+	public function cf7_mail_failed( $form ) {
+		$this->cf7( $form, true );
 	}
 
 	/**
@@ -251,9 +262,10 @@ class Beepo_Forms extends Beepo_Integration {
 	 * @param string $url      Where to see the entry.
 	 * @param string $group    One group per form.
 	 * @param string $entry_key Stable entry id for dedupe, if the plugin has one.
+	 * @param bool   $mail_failed Whether the form's own email failed.
 	 */
-	public function send( $plugin, $form, array $fields, $url, $group, $entry_key = '' ) {
-		$card = self::card( $plugin, $form, $fields, (bool) Beepo_Settings::get( 'form_fields', false ) );
+	public function send( $plugin, $form, array $fields, $url, $group, $entry_key = '', $mail_failed = false ) {
+		$card = self::card( $plugin, $form, $fields, (bool) Beepo_Settings::get( 'form_fields', false ), $mail_failed );
 		$card['url']   = $url;
 		$card['group'] = $group;
 		if ( $entry_key ) {
@@ -269,13 +281,17 @@ class Beepo_Forms extends Beepo_Integration {
 	 * @param string $form        Form name.
 	 * @param array  $fields      Label => value.
 	 * @param bool   $with_values Whether field values may leave the site.
+	 * @param bool   $mail_failed Whether the form's own email failed.
 	 * @return array
 	 */
-	public static function card( $plugin, $form, array $fields, $with_values ) {
+	public static function card( $plugin, $form, array $fields, $with_values, $mail_failed = false ) {
 		$lines = array();
 		$email = '';
 		$data  = array();
 		foreach ( $fields as $label => $value ) {
+			if ( self::is_secret( (string) $label ) ) {
+				continue; // Passwords and card details never leave the site, even with Form fields on.
+			}
 			$value = is_array( $value ) ? implode( ', ', array_map( 'strval', array_filter( $value, 'is_scalar' ) ) ) : (string) $value;
 			$value = trim( wp_strip_all_tags( $value ) );
 			if ( '' === $value || '' === trim( (string) $label ) ) {
@@ -304,7 +320,22 @@ class Beepo_Forms extends Beepo_Integration {
 			/* translators: %d: number of fields */
 			$card['message'] = sprintf( _n( '%d field filled in. Open the entry to read it.', '%d fields filled in. Open the entry to read them.', count( $data ), 'beepo' ), count( $data ) );
 		}
+		if ( $mail_failed ) {
+			$card['priority'] = 'high';
+			$card['status']   = 'warning';
+			$card['message']  = __( 'The form’s email to you failed, so this card may be the only copy.', 'beepo' ) . "\n" . $card['message'];
+		}
 		return $card;
+	}
+
+	/**
+	 * Fields that hold a password or card details, by their label.
+	 *
+	 * @param string $label Field label.
+	 * @return bool
+	 */
+	public static function is_secret( $label ) {
+		return (bool) preg_match( '/\bpass(word|wd|code)?\b|card.?(number|no)|credit.?card|\bcc.?(num|number)\b|\bcvc\b|\bcvv\b|security.?code|\biban\b/i', $label );
 	}
 
 	/**
