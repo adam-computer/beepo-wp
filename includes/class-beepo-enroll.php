@@ -32,6 +32,8 @@ class Beepo_Enroll {
 		add_action( 'beepo_enroll', array( __CLASS__, 'run' ) );
 		add_action( 'beepo_heartbeat', array( __CLASS__, 'run' ) );
 		add_action( 'admin_init', array( __CLASS__, 'run' ) );
+		// Sites with WP-Cron turned off: try after a visit's page is sent, at most every 10 minutes.
+		add_action( 'shutdown', array( __CLASS__, 'after_visit' ) );
 		// The key plugin or a snippet just put a key here: join now, not in 5 minutes.
 		add_action( 'add_option_' . self::OPTION, array( __CLASS__, 'soon' ) );
 		add_action( 'update_option_' . self::OPTION, array( __CLASS__, 'soon' ) );
@@ -43,9 +45,11 @@ class Beepo_Enroll {
 	 * @return string
 	 */
 	public static function key() {
-		$key = defined( 'BEEPO_CONNECT_KEY' ) ? (string) BEEPO_CONNECT_KEY : (string) get_option( self::OPTION, '' );
-		if ( '' === trim( $key ) && ! defined( 'BEEPO_CONNECT_KEY' ) ) {
+		if ( defined( 'BEEPO_CONNECT_KEY' ) ) {
+			$key = (string) BEEPO_CONNECT_KEY;
+		} else {
 			$key = self::bundled();
+			$key = '' !== $key ? $key : (string) get_option( self::OPTION, '' );
 		}
 		$key = trim( $key );
 		return 0 === strpos( $key, 'beepo_wpk_' ) ? $key : '';
@@ -53,23 +57,42 @@ class Beepo_Enroll {
 
 	/**
 	 * A key that came inside the plugin zip (the "Beepo with your key" download from Beepo). Moved into the
-	 * option once, so it stays after a plugin update replaces the folder.
+	 * option, so it stays after a plugin update replaces the folder. A newer zip's key replaces the old one.
 	 *
 	 * @return string
 	 */
 	public static function bundled() {
 		$file = BEEPO_DIR . 'connect-key.php';
-		if ( ! is_readable( $file ) || '' !== (string) get_option( self::OPTION, '' ) ) {
+		if ( ! is_readable( $file ) ) {
 			return '';
 		}
 		$key = trim( (string) include $file );
+		// The option holds it now; without the file, "Forget the key" really forgets it.
+		wp_delete_file( $file );
 		if ( 0 !== strpos( $key, 'beepo_wpk_' ) ) {
 			return '';
 		}
-		update_option( self::OPTION, $key, false );
-		// The option holds it now; without the file, "Forget the key" really forgets it.
-		wp_delete_file( $file );
+		if ( (string) get_option( self::OPTION, '' ) !== $key ) {
+			update_option( self::OPTION, $key, false );
+		}
 		return $key;
+	}
+
+	/**
+	 * Beepo no longer knows this site's token (its chat or source was deleted). A site that joined with a
+	 * key forgets the dead keys and joins again with its key, or shows why it can't.
+	 */
+	public static function token_gone() {
+		if ( '' === (string) get_option( self::JOINED, '' ) ) {
+			return;
+		}
+		delete_option( Beepo_Settings::TOKEN );
+		delete_option( Beepo_Settings::SECRET );
+		delete_option( Beepo_Settings::SITE );
+		delete_option( self::JOINED );
+		delete_transient( 'beepo_me' );
+		delete_transient( self::WAIT );
+		self::soon();
 	}
 
 	/**
@@ -100,6 +123,33 @@ class Beepo_Enroll {
 		delete_option( self::PAUSED );
 		delete_option( self::ERROR );
 		delete_transient( self::WAIT );
+	}
+
+	/**
+	 * Joins after a visit when WP-Cron can't be counted on. Waits until the page is sent where the server allows it.
+	 */
+	public static function after_visit() {
+		if ( wp_doing_cron() || is_admin() || '' === self::key() || Beepo_Settings::connected() || get_transient( self::WAIT ) ) {
+			return;
+		}
+		if ( ! ( defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON ) && ! self::cron_late() ) {
+			return;
+		}
+		if ( function_exists( 'fastcgi_finish_request' ) ) {
+			fastcgi_finish_request();
+		}
+		self::run();
+	}
+
+	/**
+	 * Whether the join that cron should have run is over 5 minutes late.
+	 *
+	 * @return bool
+	 */
+	private static function cron_late() {
+		$next = wp_next_scheduled( 'beepo_enroll' );
+		$next = $next ? $next : wp_next_scheduled( 'beepo_heartbeat' );
+		return ! $next || $next < time() - 5 * MINUTE_IN_SECONDS;
 	}
 
 	/**

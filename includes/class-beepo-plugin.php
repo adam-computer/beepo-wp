@@ -118,9 +118,12 @@ class Beepo_Plugin {
 	 */
 	public static function activate() {
 		Beepo_Queue::install();
-		// A key set before activation (wp-config, the key plugin): join in a few seconds.
+		// A key set before activation (the zip with the key inside, wp-config, the key plugin): join now,
+		// in this request, so a site with WP-Cron turned off joins too. Cron tries again if this fails.
 		if ( '' !== Beepo_Enroll::key() ) {
-			Beepo_Enroll::soon();
+			if ( null === Beepo_Enroll::run() ) {
+				Beepo_Enroll::soon();
+			}
 		}
 	}
 

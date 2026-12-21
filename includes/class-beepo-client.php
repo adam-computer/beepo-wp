@@ -71,6 +71,10 @@ class Beepo_Client {
 			update_option( 'beepo_quota_remaining', (int) $remaining, false );
 		}
 
+		if ( 401 === $code ) {
+			Beepo_Enroll::token_gone();
+		}
+
 		$error = '';
 		if ( $code >= 400 ) {
 			$body  = json_decode( (string) wp_remote_retrieve_body( $response ), true );
@@ -105,6 +109,9 @@ class Beepo_Client {
 		}
 		$code = (int) wp_remote_retrieve_response_code( $response );
 		$body = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+		if ( 401 === $code ) {
+			Beepo_Enroll::token_gone();
+		}
 		if ( 200 !== $code || ! is_array( $body ) ) {
 			$message = is_array( $body ) && isset( $body['error'] ) ? (string) $body['error'] : sprintf( 'HTTP %d', $code );
 			return new WP_Error( 'beepo_me', $message );

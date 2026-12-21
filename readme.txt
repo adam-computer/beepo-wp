@@ -4,7 +4,7 @@ Tags: notifications, push notifications, alerts, woocommerce, monitoring
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.4.6
+Stable tag: 0.4.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -134,6 +134,11 @@ If WP-Cron is turned off on your site, retries wait for a real cron job. Tools â
 3. The delivery log shows every card the site sent to Beepo.
 
 == Changelog ==
+
+= 0.4.7 =
+* A site with an agency key joins the moment Beepo is activated, also when WP-Cron is turned off. If cron still never runs, the next visit after the page is sent tries again.
+* A site that joined with a key and whose source was deleted in Beepo forgets the dead keys and joins again with its key, or says why it can't.
+* Installing a newer "Beepo with your key" zip replaces the agency key on the site.
 
 = 0.4.6 =
 * MainWP Dashboard: Refresh under "Watch them join" now shows the latest count right away.
