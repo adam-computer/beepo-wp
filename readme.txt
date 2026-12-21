@@ -4,7 +4,7 @@ Tags: notifications, push notifications, alerts, woocommerce, monitoring
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.4.5
+Stable tag: 0.4.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -134,6 +134,9 @@ If WP-Cron is turned off on your site, retries wait for a real cron job. Tools â
 3. The delivery log shows every card the site sent to Beepo.
 
 == Changelog ==
+
+= 0.4.6 =
+* MainWP Dashboard: Refresh under "Watch them join" now shows the latest count right away.
 
 = 0.4.5 =
 * A friendlier Connection tab: one Connect button with what you'll get, and a pairing code or agency key under "Other ways".

@@ -118,18 +118,19 @@ class Beepo_Dashboard {
 
 	/**
 	 * What Beepo knows about this dashboard's chat: its agency key (hint only) and the client sites that joined.
-	 * Cached for a minute.
+	 * Cached for 15 seconds, so a page load doesn't ask twice; Refresh asks again.
 	 *
+	 * @param bool $fresh Skip the cache.
 	 * @return array|WP_Error
 	 */
-	public static function agency() {
-		$cached = get_transient( self::AGENCY );
+	public static function agency( $fresh = false ) {
+		$cached = $fresh ? false : get_transient( self::AGENCY );
 		if ( is_array( $cached ) ) {
 			return $cached;
 		}
 		$body = self::call( 'GET' );
 		if ( ! is_wp_error( $body ) ) {
-			set_transient( self::AGENCY, $body, MINUTE_IN_SECONDS );
+			set_transient( self::AGENCY, $body, 15 );
 		}
 		return $body;
 	}

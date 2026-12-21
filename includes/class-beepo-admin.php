@@ -631,7 +631,8 @@ class Beepo_Admin {
 	 */
 	private static function dashboard_steps( $connected, $me, $same_host ) {
 		$sites  = Beepo_Dashboard::sites();
-		$agency = $connected ? Beepo_Dashboard::agency() : null;
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only Refresh flag.
+		$agency = $connected ? Beepo_Dashboard::agency( isset( $_GET['beepo_fresh'] ) ) : null;
 		$joined = is_array( $agency ) && isset( $agency['joined'] ) && is_array( $agency['joined'] ) ? $agency['joined'] : array();
 		$in     = array();
 		foreach ( $joined as $row ) {
@@ -742,7 +743,7 @@ class Beepo_Admin {
 									}
 									?>
 								</p>
-								<p class="description"><?php esc_html_e( 'A site joins a few minutes after Beepo is activated on it.', 'beepo' ); ?> <a href="<?php echo esc_url( self::page_url() ); ?>"><?php esc_html_e( 'Refresh', 'beepo' ); ?></a></p>
+								<p class="description"><?php esc_html_e( 'A site joins a few minutes after Beepo is activated on it.', 'beepo' ); ?> <a href="<?php echo esc_url( self::page_url( array( 'beepo_fresh' => 1 ) ) ); ?>"><?php esc_html_e( 'Refresh', 'beepo' ); ?></a></p>
 							<?php else : ?>
 								<p class="beepo-ok"><?php esc_html_e( '✓ All client sites joined.', 'beepo' ); ?></p>
 							<?php endif; ?>
