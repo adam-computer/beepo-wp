@@ -25,6 +25,11 @@ class Beepo_Admin {
 	const APP_STORE = 'https://apps.apple.com/app/id6846046842';
 
 	/**
+	 * Beepo on Google Play.
+	 */
+	const PLAY_STORE = 'https://play.google.com/store/apps/details?id=dev.beepo.app';
+
+	/**
 	 * Hooks.
 	 */
 	public static function init() {
@@ -1245,9 +1250,10 @@ class Beepo_Admin {
 							<p class="description">
 								<?php
 								printf(
-									/* translators: 1: App Store link, 2: web app link */
-									esc_html__( 'Not there? Make sure the Beepo app is on your phone (%1$s) and its notifications are on, or look in the chat on %2$s.', 'beepo' ),
+									/* translators: 1: App Store link, 2: Google Play link, 3: web app link */
+									esc_html__( 'Not there? Make sure the Beepo app is on your phone (%1$s or %2$s) and its notifications are on, or look in the chat on %3$s.', 'beepo' ),
 									'<a href="' . esc_url( self::APP_STORE ) . '" target="_blank" rel="noopener">' . esc_html__( 'iPhone', 'beepo' ) . '</a>',
+									'<a href="' . esc_url( self::PLAY_STORE ) . '" target="_blank" rel="noopener">' . esc_html__( 'Android', 'beepo' ) . '</a>',
 									'<a href="' . esc_url( $chat_url ) . '" target="_blank" rel="noopener">app.beepo.dev</a>'
 								);
 								?>
@@ -1341,9 +1347,10 @@ class Beepo_Admin {
 						<p class="description beepo-app-line">
 							<?php
 							printf(
-								/* translators: 1: App Store link, 2: web app link */
-								esc_html__( 'Free for 5,000 events a month. Cards arrive in the Beepo app for %1$s or %2$s.', 'beepo' ),
+								/* translators: 1: App Store link, 2: Google Play link, 3: web app link */
+								esc_html__( 'Free for 5,000 events a month. Cards arrive in the Beepo app for %1$s, %2$s or %3$s.', 'beepo' ),
 								'<a href="' . esc_url( self::APP_STORE ) . '" target="_blank" rel="noopener">' . esc_html__( 'iPhone', 'beepo' ) . ' ↗</a>',
+								'<a href="' . esc_url( self::PLAY_STORE ) . '" target="_blank" rel="noopener">' . esc_html__( 'Android', 'beepo' ) . ' ↗</a>',
 								'<a href="' . esc_url( self::APP_URL ) . '" target="_blank" rel="noopener">' . esc_html__( 'your browser', 'beepo' ) . ' ↗</a>'
 							);
 							?>
