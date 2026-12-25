@@ -2,7 +2,7 @@
 
 # Beepo for WordPress
 
-Get a push on your phone when something on your WordPress site needs you: a new WooCommerce order, a form entry, a comment to approve, a PHP crash, a new administrator, or the site going down. Cards land in a [Beepo](https://beepo.dev) chat, and their buttons act on the site: **Mark complete**, **Approve**, **Spam**, **Confirm booking**, **Log them out**.
+Get a push on your phone when something on your WordPress site needs you: a new WooCommerce order, a form entry, a comment to approve, a PHP crash, a new administrator, or the site going down. Cards land in a [Beepo](https://beepo.dev) chat, and their buttons act on the site: **Mark complete**, **Approve**, **Spam**, **Confirm booking**.
 
 [Download the latest release](https://github.com/adam-computer/beepo-wp/releases/latest) · [Guide](https://docs.beepo.dev/guides/wordpress) · [beepo.dev/integrations/wordpress](https://beepo.dev/integrations/wordpress)
 
@@ -52,7 +52,7 @@ Each event has its own switch and priority (Low, Normal or High).
 | Forms | Entries from Contact Form 7, WPForms, Gravity Forms, Elementor Pro, Fluent Forms and Ninja Forms | Copy email |
 | Content | Comments waiting for approval, posts submitted for review, new users | Approve, Spam, Publish |
 | Site health | PHP fatal errors, emails that fail to send, failed and waiting updates, disk almost full, stuck WP-Cron tasks, SSL certificate running out | |
-| Security | New administrators, bursts of failed logins, plugins activated or deleted, an administrator signing in from a new device | Log them out |
+| Security | New administrators, bursts of failed logins, plugins activated or deleted, an administrator signing in from a new device | |
 | MainWP (Dashboard site, with the Beepo for MainWP add-on) | Client sites down and back up (MainWP uptime checks), failed syncs, failed updates, a daily list of updates waiting across all sites, what Update all did | Update all plugins |
 | Downtime | One click makes a Beepo check-in. Miss 10 minutes and you get a card | |
 

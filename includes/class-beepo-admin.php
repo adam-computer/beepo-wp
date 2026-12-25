@@ -198,6 +198,7 @@ class Beepo_Admin {
 				self::back( array( 'beepo_error' => 'secret' ) );
 			}
 			update_option( Beepo_Settings::SECRET, $secret, false );
+			Beepo_Actions::adopt_user();
 		}
 		if ( ! empty( $_POST['beepo_forget_secret'] ) ) {
 			delete_option( Beepo_Settings::SECRET );
@@ -251,7 +252,8 @@ class Beepo_Admin {
 		if ( 'cards' === $tab ) {
 			$values['customer_details'] = ! empty( $_POST['customer_details'] );
 			$values['form_fields']      = ! empty( $_POST['form_fields'] );
-			$values['action_user']      = isset( $_POST['action_user'] ) ? absint( $_POST['action_user'] ) : 0;
+			$action_user                = isset( $_POST['action_user'] ) ? absint( $_POST['action_user'] ) : 0;
+			$values['action_user']      = $action_user && get_userdata( $action_user ) ? $action_user : 0;
 			// Only shown with WooCommerce.
 			if ( isset( $_POST['order_min_total'] ) ) {
 				$values['order_min_total'] = max( 0, (float) sanitize_text_field( wp_unslash( $_POST['order_min_total'] ) ) );
@@ -409,12 +411,10 @@ class Beepo_Admin {
 			)
 		);
 		$body = is_wp_error( $response ) ? null : json_decode( wp_remote_retrieve_body( $response ), true );
-		if ( ! is_array( $body ) || empty( $body['token'] ) || empty( $body['signing_secret'] ) ) {
+		if ( ! Beepo_Settings::save_keys( $body ) ) {
 			self::connect_failed( is_wp_error( $response ) ? $response->get_error_message() : ( is_array( $body ) && isset( $body['error'] ) ? (string) $body['error'] : __( 'Beepo didn’t answer.', 'beepo' ) ) );
 		}
-		update_option( Beepo_Settings::TOKEN, (string) $body['token'], false );
-		update_option( Beepo_Settings::SECRET, (string) $body['signing_secret'], false );
-		Beepo_Settings::remember_site();
+		Beepo_Actions::adopt_user();
 		delete_transient( 'beepo_me' );
 		delete_transient( 'beepo_test_result' );
 		delete_option( 'beepo_button_test' );
@@ -457,6 +457,7 @@ class Beepo_Admin {
 			wp_die( esc_html__( 'You can’t do that.', 'beepo' ) );
 		}
 		check_admin_referer( 'beepo_enroll' );
+		Beepo_Actions::adopt_user();
 		Beepo_Enroll::unpause();
 		$joined = Beepo_Enroll::run();
 		self::back( $joined ? array( 'beepo_connected' => 1 ) : array() );
@@ -477,6 +478,7 @@ class Beepo_Admin {
 		if ( 0 !== strpos( $key, 'beepo_wpk_' ) ) {
 			self::back( array( 'beepo_error' => 'key' ) );
 		}
+		Beepo_Actions::adopt_user();
 		update_option( Beepo_Enroll::OPTION, $key, false );
 		delete_option( Beepo_Enroll::ERROR );
 		Beepo_Enroll::unpause();
@@ -515,7 +517,7 @@ class Beepo_Admin {
 		if ( is_wp_error( $body ) || ! isset( $body['key'] ) ) {
 			self::agency_failed( $body );
 		}
-		set_transient( 'beepo_agency_shown_' . get_current_user_id(), (string) $body['key'], 5 * MINUTE_IN_SECONDS );
+		set_transient( 'beepo_agency_shown_' . get_current_user_id(), $body['key'], 5 * MINUTE_IN_SECONDS );
 		self::back( array( 'beepo_key' => 1 ) );
 	}
 
@@ -572,7 +574,7 @@ class Beepo_Admin {
 			<input type="hidden" name="action" value="beepo_connect">
 			<?php wp_nonce_field( 'beepo_connect' ); ?>
 			<?php submit_button( __( 'Connect to Beepo', 'beepo' ), 'primary hero', 'beepo_connect_go', false ); ?>
-			<span class="description"><?php esc_html_e( 'Sign in or make a free account, pick a chat, done.', 'beepo' ); ?></span>
+			<span class="description"><?php esc_html_e( 'Sign in or make a free account, pick a chat, done. Buttons on cards, like Approve, act as you on this site; you can change that under Cards.', 'beepo' ); ?></span>
 		</form>
 		<?php
 	}
@@ -878,7 +880,7 @@ class Beepo_Admin {
 		$body = is_wp_error( $response ) ? null : json_decode( (string) wp_remote_retrieve_body( $response ), true );
 		if ( 200 !== $code || ! is_array( $body ) ) {
 			$why = is_wp_error( $response ) ? $response->get_error_message() : ( is_array( $body ) && ! empty( $body['error'] ) ? (string) $body['error'] : 'HTTP ' . $code );
-			set_transient( 'beepo_downtime_error', $why, 5 * MINUTE_IN_SECONDS );
+			set_transient( 'beepo_downtime_error', Beepo_Settings::clean_text( $why ), 5 * MINUTE_IN_SECONDS );
 			self::back( array( 'beepo_downtime' => 'failed' ) );
 		}
 		if ( ! $on ) {
@@ -912,7 +914,7 @@ class Beepo_Admin {
 	 * @param string $why Reason.
 	 */
 	private static function connect_failed( $why ) {
-		set_transient( 'beepo_connect_error', $why, 5 * MINUTE_IN_SECONDS );
+		set_transient( 'beepo_connect_error', Beepo_Settings::clean_text( $why ), 5 * MINUTE_IN_SECONDS );
 		self::back( array( 'beepo_connect_failed' => 1 ) );
 	}
 
@@ -1241,6 +1243,8 @@ class Beepo_Admin {
 									<?php esc_html_e( 'Now tap “Tap to test buttons” on the card.', 'beepo' ); ?>
 									<a href="<?php echo esc_url( self::page_url() ); ?>"><?php esc_html_e( 'Refresh to see if it arrived', 'beepo' ); ?></a>
 								</p>
+							<?php elseif ( '' !== $secret && ! Beepo_Actions::user_id() ) : ?>
+								<p class="description"><?php esc_html_e( 'This card has no button: pick who buttons act as, under Cards.', 'beepo' ); ?></p>
 							<?php elseif ( '' !== $secret ) : ?>
 								<p class="description"><?php esc_html_e( 'This card has no button: buttons need the site on a public https address.', 'beepo' ); ?></p>
 							<?php else : ?>
@@ -1270,6 +1274,12 @@ class Beepo_Admin {
 								?>
 							</p>
 						<?php endif; ?>
+					<?php endif; ?>
+					<?php if ( '' !== $secret && ! Beepo_Actions::user_id() ) : ?>
+						<p>
+							<?php esc_html_e( 'Cards have no buttons yet. Pick the WordPress user that buttons like Approve and Mark complete act as.', 'beepo' ); ?>
+							<a href="<?php echo esc_url( self::page_url( array( 'tab' => 'cards' ) ) . '#action_user' ); ?>"><?php esc_html_e( 'Pick who buttons act as', 'beepo' ); ?></a>
+						</p>
 					<?php endif; ?>
 					<?php self::downtime_box( $settings ); ?>
 					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="beepo-disconnect">
@@ -1402,6 +1412,8 @@ class Beepo_Admin {
 								<?php
 								if ( Beepo_Actions::buttons_available() ) {
 									esc_html_e( 'Buttons are on: Approve, Spam, Mark complete and Accept act on this site.', 'beepo' );
+								} elseif ( '' !== $secret && ! Beepo_Actions::user_id() ) {
+									esc_html_e( 'Buttons are off until you pick who they act as, under Cards.', 'beepo' );
 								} elseif ( '' !== $secret ) {
 									esc_html_e( 'Buttons need the site to be reachable on https. Cards still link to wp-admin.', 'beepo' );
 								} else {
@@ -1514,12 +1526,12 @@ class Beepo_Admin {
 									'id'               => 'action_user',
 									'selected'         => (int) $settings['action_user'],
 									'role__in'         => array( 'administrator', 'shop_manager', 'editor' ),
-									'show_option_none' => __( 'First administrator', 'beepo' ),
+									'show_option_none' => __( 'Nobody (cards have no buttons)', 'beepo' ),
 									'option_none_value' => 0,
 								)
 							);
 							?>
-							<p class="description"><?php esc_html_e( 'The WordPress user that buttons act as. Order notes and comment logs also name the person who pressed.', 'beepo' ); ?></p>
+							<p class="description"><?php esc_html_e( 'The WordPress user that buttons act as, so they can do only what this user may do. Buttons approve comments, publish posts, and update orders and bookings. Order notes and comment logs also name the person who pressed.', 'beepo' ); ?></p>
 						</td>
 					</tr>
 				</table>

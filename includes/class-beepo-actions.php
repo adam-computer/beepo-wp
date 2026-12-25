@@ -14,6 +14,8 @@ defined( 'ABSPATH' ) || exit;
 class Beepo_Actions {
 
 	const MAX_AGE = 300;
+	/** Payload field with this site's own proof that it made the button. */
+	const PROOF = 'site_proof';
 
 	/**
 	 * Registers the REST route.
@@ -79,12 +81,79 @@ class Beepo_Actions {
 	}
 
 	/**
-	 * Whether cards can carry buttons: a signing secret is saved and the site is reachable on https.
+	 * This site's proof for one button: made with the site's own salt, which Beepo never sees. So Beepo can
+	 * only pass on a tap on a button this site put on a card, not make up another action or another id.
+	 *
+	 * @param string $action_id Handler id, like comment.approve.
+	 * @param array  $payload   Payload, with or without a proof.
+	 * @return string
+	 */
+	public static function proof( $action_id, array $payload ) {
+		unset( $payload[ self::PROOF ] );
+		return hash_hmac( 'sha256', 'beepo-button|' . $action_id . '|' . wp_json_encode( self::sorted( $payload ) ), wp_salt( 'auth' ) );
+	}
+
+	/**
+	 * Adds the proof to a card's buttons that point at this site.
+	 *
+	 * @param array $actions Buttons.
+	 * @return array
+	 */
+	public static function prove( array $actions ) {
+		foreach ( $actions as $i => $action ) {
+			if ( ! isset( $action['id'], $action['url'] ) || self::url() !== $action['url'] ) {
+				continue;
+			}
+			$payload                  = isset( $action['payload'] ) && is_array( $action['payload'] ) ? $action['payload'] : array();
+			$payload[ self::PROOF ]   = self::proof( (string) $action['id'], $payload );
+			$actions[ $i ]['payload'] = $payload;
+		}
+		return $actions;
+	}
+
+	/**
+	 * Sorts keys at every level: a payload can come back from Beepo in another order.
+	 *
+	 * @param array $data Data.
+	 * @return array
+	 */
+	private static function sorted( array $data ) {
+		ksort( $data );
+		foreach ( $data as $key => $value ) {
+			if ( is_array( $value ) ) {
+				$data[ $key ] = self::sorted( $value );
+			}
+		}
+		return $data;
+	}
+
+	/**
+	 * The user buttons act as, picked by an administrator. 0 when nobody was picked or the user is gone.
+	 *
+	 * @return int
+	 */
+	public static function user_id() {
+		$user_id = (int) Beepo_Settings::get( 'action_user', 0 );
+		return $user_id && get_userdata( $user_id ) ? $user_id : 0;
+	}
+
+	/**
+	 * The administrator who connects the site is who buttons act as, until they pick someone else.
+	 */
+	public static function adopt_user() {
+		if ( ! self::user_id() && current_user_can( 'manage_options' ) ) {
+			Beepo_Settings::update( array( 'action_user' => get_current_user_id() ) );
+		}
+	}
+
+	/**
+	 * Whether cards can carry buttons: a signing secret is saved, someone is picked for buttons to act as,
+	 * and the site is reachable on https.
 	 *
 	 * @return bool
 	 */
 	public static function buttons_available() {
-		if ( '' === Beepo_Settings::secret() ) {
+		if ( '' === Beepo_Settings::secret() || ! self::user_id() ) {
 			return false;
 		}
 		$url    = self::url();
@@ -164,8 +233,19 @@ class Beepo_Actions {
 			return new WP_REST_Response( array( 'error' => 'unknown button ' . $action ), 404 );
 		}
 
-		self::act_as_site_user();
 		$payload = is_array( $press['payload'] ?? null ) ? $press['payload'] : array();
+		$proof   = is_string( $payload[ self::PROOF ] ?? null ) ? $payload[ self::PROOF ] : '';
+		if ( ! hash_equals( self::proof( $action, $payload ), $proof ) ) {
+			return new WP_REST_Response( array( 'error' => __( 'This site didn’t make that button, or it’s from before Beepo was updated. Open it in WordPress instead.', 'beepo' ) ), 403 );
+		}
+		unset( $payload[ self::PROOF ] );
+
+		// Handlers run as a real user, so WordPress checks what they may do and other plugins see who changed things.
+		$user_id = self::user_id();
+		if ( ! $user_id ) {
+			return new WP_REST_Response( array( 'error' => __( 'Pick who buttons act as in Settings › Beepo › Cards.', 'beepo' ) ), 403 );
+		}
+		wp_set_current_user( $user_id );
 		$who     = sanitize_text_field( (string) ( $press['user_name'] ?? '' ) );
 		$result  = call_user_func( $handlers[ $action ], $payload, $who );
 
@@ -192,26 +272,5 @@ class Beepo_Actions {
 	 */
 	public static function handlers() {
 		return (array) apply_filters( 'beepo_action_handlers', array() );
-	}
-
-	/**
-	 * Handlers run as a real user, so other plugins see who changed things.
-	 * The settings page picks the user; the first administrator otherwise.
-	 */
-	private static function act_as_site_user() {
-		$user_id = (int) Beepo_Settings::get( 'action_user', 0 );
-		if ( ! $user_id || ! get_userdata( $user_id ) ) {
-			$admins  = get_users(
-				array(
-					'role'   => 'administrator',
-					'number' => 1,
-					'fields' => 'ID',
-				)
-			);
-			$user_id = $admins ? (int) $admins[0] : 0;
-		}
-		if ( $user_id ) {
-			wp_set_current_user( $user_id );
-		}
 	}
 }

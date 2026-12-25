@@ -86,6 +86,46 @@ class Beepo_Settings {
 	}
 
 	/**
+	 * A key from Beepo's answer, when it looks like one.
+	 *
+	 * @param mixed  $value  Value from the response.
+	 * @param string $prefix beepo_tk_, beepo_sk_ or beepo_wpk_.
+	 * @return string The key, or '' when it isn't one.
+	 */
+	public static function clean_key( $value, $prefix ) {
+		$value = is_string( $value ) ? sanitize_text_field( $value ) : '';
+		return preg_match( '/^' . preg_quote( $prefix, '/' ) . '[A-Za-z0-9_-]{16,200}$/', $value ) ? $value : '';
+	}
+
+	/**
+	 * Short plain text from Beepo's answer, like an error message or a chat name.
+	 *
+	 * @param mixed $value Value from the response.
+	 * @return string
+	 */
+	public static function clean_text( $value ) {
+		return is_scalar( $value ) ? mb_substr( sanitize_text_field( (string) $value ), 0, 300 ) : '';
+	}
+
+	/**
+	 * Saves the token and signing secret from Beepo's answer, only when both look like keys.
+	 *
+	 * @param mixed $body Decoded response.
+	 * @return bool Whether they were saved.
+	 */
+	public static function save_keys( $body ) {
+		$token  = is_array( $body ) ? self::clean_key( $body['token'] ?? '', 'beepo_tk_' ) : '';
+		$secret = is_array( $body ) ? self::clean_key( $body['signing_secret'] ?? '', 'beepo_sk_' ) : '';
+		if ( '' === $token || '' === $secret ) {
+			return false;
+		}
+		update_option( self::TOKEN, $token, false );
+		update_option( self::SECRET, $secret, false );
+		self::remember_site();
+		return true;
+	}
+
+	/**
 	 * Whether the site is connected (has a token).
 	 *
 	 * @return bool

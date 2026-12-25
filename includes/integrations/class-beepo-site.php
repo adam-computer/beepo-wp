@@ -95,6 +95,10 @@ class Beepo_Site extends Beepo_Integration {
 		add_action( 'automatic_updates_complete', array( $this, 'auto_updates' ) );
 		add_action( '_core_updated_successfully', array( $this, 'core_updated' ) );
 		add_action( 'beepo_daily', array( $this, 'updates_waiting' ) );
+		add_action( 'beepo_daily', array( $this, 'disk_space' ) );
+		add_action( 'beepo_daily', array( $this, 'certificate' ) );
+		// Not on a cron job: when WP-Cron is stuck, cron jobs don't run either.
+		add_action( 'admin_init', array( $this, 'cron_check' ) );
 		add_action( 'wp_mail_failed', array( $this, 'mail_failed' ) );
 	}
 
@@ -141,10 +145,6 @@ class Beepo_Site extends Beepo_Integration {
 				'data'       => array( 'reason' => $reason ),
 			)
 		);
-		add_action( 'beepo_daily', array( $this, 'disk_space' ) );
-		add_action( 'beepo_daily', array( $this, 'certificate' ) );
-		// Not on a cron job: when WP-Cron is stuck, cron jobs don't run either.
-		add_action( 'admin_init', array( $this, 'cron_check' ) );
 	}
 
 	/** Disk warnings below this many free bytes, or this share of the disk. */
@@ -375,7 +375,9 @@ class Beepo_Site extends Beepo_Integration {
 			if ( ! function_exists( 'home_url' ) || ! function_exists( 'wp_remote_post' ) ) {
 				return;
 			}
-			$card = self::fatal_card( $error, isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '' );
+			// Only the path: the part after ? can hold email addresses or password reset keys.
+			$path = isset( $_SERVER['REQUEST_URI'] ) ? strtok( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ), '?' ) : '';
+			$card = self::fatal_card( $error, (string) $path );
 			Beepo_Events::emit( 'site.fatal_error', $card, true );
 		} catch ( \Throwable $e ) {
 			// Never make a crash worse.
@@ -387,7 +389,7 @@ class Beepo_Site extends Beepo_Integration {
 	 * The card for a fatal error.
 	 *
 	 * @param array  $error Result of error_get_last().
-	 * @param string $path  Request path.
+	 * @param string $path  Request path, without the query string.
 	 * @return array
 	 */
 	public static function fatal_card( array $error, $path ) {

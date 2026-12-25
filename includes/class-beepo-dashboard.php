@@ -170,9 +170,23 @@ class Beepo_Dashboard {
 		$code = (int) wp_remote_retrieve_response_code( $response );
 		$body = json_decode( (string) wp_remote_retrieve_body( $response ), true );
 		if ( 200 !== $code || ! is_array( $body ) ) {
-			$message = is_array( $body ) && isset( $body['error'] ) ? (string) $body['error'] : sprintf( 'HTTP %d', $code );
+			$message = is_array( $body ) && isset( $body['error'] ) ? Beepo_Settings::clean_text( $body['error'] ) : sprintf( 'HTTP %d', $code );
 			return new WP_Error( 'beepo_agency', $message );
 		}
-		return $body;
+		// Only what the settings page uses: some of it is cached.
+		$out = array( 'joined' => array() );
+		foreach ( isset( $body['joined'] ) && is_array( $body['joined'] ) ? $body['joined'] : array() as $row ) {
+			if ( is_array( $row ) && isset( $row['site'] ) ) {
+				$out['joined'][] = array( 'site' => Beepo_Settings::clean_text( $row['site'] ) );
+			}
+		}
+		$key = Beepo_Settings::clean_key( $body['key'] ?? '', 'beepo_wpk_' );
+		if ( '' !== $key ) {
+			$out['key'] = $key;
+		}
+		if ( isset( $body['download_url'] ) && is_string( $body['download_url'] ) ) {
+			$out['download_url'] = esc_url_raw( $body['download_url'], array( 'https' ) );
+		}
+		return $out;
 	}
 }

@@ -4,7 +4,7 @@ Tags: notifications, push notifications, alerts, woocommerce, monitoring
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.4.10
+Stable tag: 0.4.11
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -27,7 +27,7 @@ What makes it different from an email or a plain push: cards have buttons that a
 **Security**
 
 * A new administrator, or a user made administrator
-* An administrator signing in from a new device, with a **Log them out** button
+* An administrator signing in from a new device, with a link to their profile
 * Bursts of failed logins, as one card
 * Plugins activated or deleted
 
@@ -58,7 +58,7 @@ What makes it different from an email or a plain push: cards have buttons that a
 **Agencies and many client sites**
 
 * One agency key joins every site by itself, to one chat or a chat per site, with no Connect button: set it in wp-config.php, run it as a code snippet from ManageWP or MainWP, or bulk-install the small key plugin next to Beepo from any dashboard
-* On a MainWP Dashboard, add the free Beepo for MainWP add-on: client sites going down and coming back, syncs and updates that fail, and a daily list of updates waiting with an **Update all plugins** button
+* On a MainWP Dashboard, add the free Beepo for MainWP add-on: client sites going down and coming back, syncs and updates that fail, and a daily list of updates waiting
 
 **Is the site still up?**
 
@@ -76,13 +76,14 @@ Change or cancel any card with the `beepo_card` filter, and add your own buttons
 
 This plugin sends data to Beepo (https://beepo.dev), a service run by the plugin's author, so that it can show alerts on your phone. Nothing is sent until you connect the site on Settings › Beepo, or give it an agency key.
 
-* **What is sent:** for each event you switch on, a card with a title, a short message, a link to the related wp-admin page and details such as the order number and total, the form's name, or the error message and file. Customer names and email addresses are only sent when you turn on "Customer details". Form field values are only sent when you turn on "Form fields", and fields that look like a password or card details are never sent. Every card includes your site's address.
+* **What is sent:** for each event you switch on, a card with a title, a short message, a link to the related wp-admin page and details such as the order number and total, the form's name, or the error message, file and page path (without the part after the ?). Comment cards include the commenter's name and the comment. Security cards include usernames, and for a new-device sign-in the browser, IP address and country. Customer names and email addresses are only sent when you turn on "Customer details". Form field values are only sent when you turn on "Form fields", and fields that look like a password or card details are never sent. Every card includes your site's address.
 * **When:** when one of the events you switched on happens, when you press Send a test card, and when the settings page or Site Health checks the connection (api.beepo.dev/v1/me).
 * **Connecting:** pressing Connect to Beepo sends your site's address, its name and the address to come back to (api.beepo.dev/v1/connect/wordpress/start). Afterwards, or when you enter a pairing code, the site sends the one-time code, its address, name, WordPress version and plugin version to get its keys (api.beepo.dev/v1/connect/wordpress/claim). Pressing Disconnect, or deleting the plugin, sends the site's token so Beepo stops accepting it (api.beepo.dev/v1/connect/wordpress/disconnect).
 * **Agency key:** when the site has an agency key (the BEEPO_CONNECT_KEY constant, the key plugin, or pasted under Advanced), it sends the key, its address, name, WordPress version and plugin version to join the agency's chat and get its keys (api.beepo.dev/v1/connect/wordpress/enroll). Until it has joined, it tries again every few minutes.
+* **MainWP Dashboards:** on a MainWP Dashboard, connecting, a daily check, and adding or removing a client site also send the number of client sites MainWP manages (api.beepo.dev/v1/connect/wordpress/dashboard). The settings page asks which client sites joined, and downloading Beepo with your key makes the agency key (api.beepo.dev/v1/connect/wordpress/agency).
 * **Downtime alerts:** pressing Tell me if this site goes down sends the site's token, address and name to make its check-in (api.beepo.dev/v1/connect/wordpress/checkin); Turn off sends the token to delete it. The site then requests its check-in URL every 5 minutes (in.beepo.dev). That request carries no site data.
 * **SSL check:** once a day the site opens an https connection to its own address to read when its certificate runs out. Nothing is sent to Beepo unless it is about to.
-* **Button presses:** when someone presses a button on a card, Beepo calls this site's REST route `/wp-json/beepo/v1/action` with a signed request.
+* **Button presses:** when someone presses a button on a card, Beepo calls this site's REST route `/wp-json/beepo/v1/action` with a signed request. The site only accepts buttons it put on a card itself, and runs them as the WordPress user you pick, with that user's permissions. Buttons approve or spam comments, publish posts waiting for review, accept or complete orders, and confirm or decline bookings. They can't manage users, plugins, themes or settings.
 
 Beepo's terms: https://beepo.dev/terms
 Beepo's privacy policy: https://beepo.dev/privacy
@@ -121,7 +122,7 @@ No. In Beepo, go to Add a source › A WordPress site › Many client sites and 
 
 = Does it work with MainWP? =
 
-Yes. Install Beepo and the Beepo for MainWP add-on on your MainWP Dashboard site: it sends client sites going down and coming back, failed syncs and updates, and a daily list of updates waiting with an Update all plugins button.
+Yes. Install Beepo and the Beepo for MainWP add-on on your MainWP Dashboard site: it sends client sites going down and coming back, failed syncs and updates, and a daily list of updates waiting.
 
 = My cards arrive late =
 
@@ -134,6 +135,15 @@ If WP-Cron is turned off on your site, retries wait for a real cron job. Tools �
 3. The delivery log shows every card the site sent to Beepo.
 
 == Changelog ==
+
+= 0.4.11 =
+* The new-device sign-in card links to the administrator's profile instead of having a Log them out button. Buttons no longer touch user accounts.
+* The site only accepts taps on buttons it made itself. Buttons on cards sent before this update stop working; open those items in WordPress.
+* Buttons act as the administrator who connected the site, or the user you pick under Cards, and no longer fall back to the first administrator. If your site was connected before this update and nobody was picked, pick someone under Cards to get buttons back.
+* Crash cards show the page's path without the part after the ?, which can hold private data.
+* Fixed: disk almost full, SSL certificate and stuck scheduled tasks cards were not sent.
+* Answers from Beepo are checked and cleaned before they are saved.
+* Deleting the plugin from a copy on another port no longer disconnects the original site.
 
 = 0.4.10 =
 * Contact Form 7 entries reach your phone when the form's email fails too, marked as the only copy and sent as high priority. Before, only entries whose email went out made a card.

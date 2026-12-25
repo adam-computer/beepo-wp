@@ -123,6 +123,7 @@ class Beepo_Plugin {
 		if ( '' !== Beepo_Enroll::key() ) {
 			// Keys from an earlier join may point at a source Beepo has since deleted: check before trusting them.
 			Beepo_Enroll::check_token();
+			Beepo_Actions::adopt_user();
 			if ( null === Beepo_Enroll::run() ) {
 				Beepo_Enroll::soon();
 			}
