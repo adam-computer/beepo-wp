@@ -14,7 +14,8 @@ $beepo_token = (string) get_option( 'beepo_token', '' );
 $beepo_site  = (string) get_option( 'beepo_site', '' );
 $beepo_key   = static function ( $url ) {
 	$parts = wp_parse_url( (string) $url );
-	return preg_replace( '/^www\./', '', strtolower( (string) ( $parts['host'] ?? '' ) ) ) . untrailingslashit( (string) ( $parts['path'] ?? '' ) );
+	$port  = isset( $parts['port'] ) ? ':' . (int) $parts['port'] : '';
+	return preg_replace( '/^www\./', '', strtolower( (string) ( $parts['host'] ?? '' ) ) ) . $port . untrailingslashit( (string) ( $parts['path'] ?? '' ) );
 };
 if ( 0 === strpos( $beepo_token, 'beepo_tk_' ) && ( '' === $beepo_site || $beepo_key( $beepo_site ) === $beepo_key( home_url() ) ) ) {
 	$beepo_api = defined( 'BEEPO_API_URL' ) ? (string) BEEPO_API_URL : 'https://api.beepo.dev';
@@ -40,10 +41,12 @@ delete_option( 'beepo_cron_checked' );
 delete_option( 'beepo_ssl_sent' );
 delete_option( 'beepo_connect_state' );
 delete_transient( 'beepo_connect_error' );
+delete_transient( 'beepo_downtime_error' );
+delete_transient( 'beepo_agency' );
 delete_metadata( 'user', 0, 'beepo_notice_dismissed', '', true );
 delete_metadata( 'user', 0, 'beepo_devices', '', true );
 delete_metadata( 'user', 0, 'beepo_logged_out', '', true );
-foreach ( array( 'beepo_flush', 'beepo_heartbeat', 'beepo_daily', 'beepo_daily_summary' ) as $beepo_hook ) {
+foreach ( array( 'beepo_flush', 'beepo_heartbeat', 'beepo_daily', 'beepo_daily_summary', 'beepo_enroll', 'beepo_dashboard_report' ) as $beepo_hook ) {
 	wp_clear_scheduled_hook( $beepo_hook );
 }
 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange

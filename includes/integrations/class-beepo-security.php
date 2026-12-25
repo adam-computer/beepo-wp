@@ -55,7 +55,7 @@ class Beepo_Security extends Beepo_Integration {
 			),
 			'security.admin_login'      => array(
 				'label'    => __( 'Administrator signed in from a new device', 'beepo' ),
-				'help'     => __( 'A browser or computer this administrator hasn’t used here before, with a Log them out button.', 'beepo' ),
+				'help'     => __( 'A browser or computer this administrator hasn’t used here before. The card opens their profile, where you can log them out everywhere.', 'beepo' ),
 				'on'       => true,
 				'priority' => 'normal',
 			),
@@ -81,7 +81,6 @@ class Beepo_Security extends Beepo_Integration {
 		add_action( 'add_user_role', array( $this, 'role_added' ), 20, 2 );
 		add_action( 'wp_login_failed', array( $this, 'login_failed' ) );
 		add_action( 'wp_login', array( $this, 'logged_in' ), 10, 2 );
-		add_filter( 'beepo_action_handlers', array( $this, 'handlers' ) );
 		add_action( 'activated_plugin', array( $this, 'plugin_activated' ) );
 		add_action( 'deleted_plugin', array( $this, 'plugin_deleted' ), 10, 2 );
 	}
@@ -246,14 +245,11 @@ class Beepo_Security extends Beepo_Integration {
 				'title'      => sprintf( __( '%1$s signed in on %2$s', 'beepo' ), $user->user_login, $device ),
 				'message'    => $where
 					/* translators: %s: IP address and country */
-					? sprintf( __( 'A device this administrator hasn’t used here before. From %s.', 'beepo' ), $where )
-					: __( 'A device this administrator hasn’t used here before.', 'beepo' ),
+					? sprintf( __( 'A device this administrator hasn’t used here before. From %s. Not them? Open their profile in WordPress, log them out everywhere and change the password.', 'beepo' ), $where )
+					: __( 'A device this administrator hasn’t used here before. Not them? Open their profile in WordPress, log them out everywhere and change the password.', 'beepo' ),
 				'status'     => 'warning',
 				'dedupe_key' => 'admin-login-' . $user->ID . '-' . md5( $device ) . '-' . gmdate( 'YmdH' ),
 				'url'        => admin_url( 'user-edit.php?user_id=' . $user->ID ),
-				'actions'    => Beepo_Events::buttons(
-					array( Beepo_Events::button( 'security.logout', __( 'Log them out', 'beepo' ), array( 'user' => (int) $user->ID ), 'danger' ) )
-				),
 				'data'       => array(
 					'user_id' => (int) $user->ID,
 					'login'   => $user->user_login,
@@ -315,30 +311,6 @@ class Beepo_Security extends Beepo_Integration {
 		}
 		/* translators: 1: browser, 2: operating system */
 		return sprintf( __( '%1$s on %2$s', 'beepo' ), $browser, $system );
-	}
-
-	/**
-	 * Log them out: ends every session of that user, on every device.
-	 *
-	 * @param array $handlers Handlers.
-	 * @return array
-	 */
-	public function handlers( $handlers ) {
-		$handlers['security.logout'] = function ( $payload, $who ) {
-			$user = get_userdata( (int) ( $payload['user'] ?? 0 ) );
-			if ( ! $user ) {
-				return new WP_Error( 'gone', __( 'That user no longer exists.', 'beepo' ) );
-			}
-			if ( ! current_user_can( 'edit_user', $user->ID ) ) {
-				return new WP_Error( 'cap', __( 'The plugin’s user can’t edit that user.', 'beepo' ) );
-			}
-			WP_Session_Tokens::get_instance( $user->ID )->destroy_all();
-			/* translators: 1: username, 2: person who pressed */
-			update_user_meta( $user->ID, 'beepo_logged_out', sprintf( __( '%1$s was logged out from Beepo by %2$s', 'beepo' ), $user->user_login, $who ) );
-			/* translators: %s: username */
-			return sprintf( __( '%s is logged out everywhere. Change their password if it wasn’t them.', 'beepo' ), $user->user_login );
-		};
-		return $handlers;
 	}
 
 	/**

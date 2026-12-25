@@ -228,6 +228,7 @@ class Beepo_Queue {
 			foreach ( $card['actions'] as $i => $action ) {
 				$card['actions'][ $i ]['label'] = self::cut( (string) $action['label'], 40 );
 			}
+			$card['actions'] = Beepo_Actions::prove( $card['actions'] );
 			if ( ! $card['actions'] ) {
 				unset( $card['actions'] );
 			}

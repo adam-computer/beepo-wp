@@ -203,14 +203,14 @@ class Beepo_Enroll {
 		);
 		$code = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
 		$body = is_wp_error( $response ) ? null : json_decode( (string) wp_remote_retrieve_body( $response ), true );
-		if ( 200 !== $code || ! is_array( $body ) || empty( $body['token'] ) || empty( $body['signing_secret'] ) ) {
+		if ( 200 !== $code || ! Beepo_Settings::save_keys( $body ) ) {
 			$error = is_wp_error( $response ) ? $response->get_error_message() : ( is_array( $body ) && isset( $body['error'] ) ? (string) $body['error'] : __( 'Beepo didn’t answer.', 'beepo' ) );
 			update_option(
 				self::ERROR,
 				array(
 					'time'  => time(),
-					'error' => $error,
-					'code'  => is_array( $body ) && isset( $body['code'] ) ? (string) $body['code'] : '',
+					'error' => Beepo_Settings::clean_text( $error ),
+					'code'  => is_array( $body ) && isset( $body['code'] ) ? sanitize_key( Beepo_Settings::clean_text( $body['code'] ) ) : '',
 				),
 				false
 			);
@@ -220,10 +220,8 @@ class Beepo_Enroll {
 			}
 			return false;
 		}
-		update_option( Beepo_Settings::TOKEN, (string) $body['token'], false );
-		update_option( Beepo_Settings::SECRET, (string) $body['signing_secret'], false );
-		Beepo_Settings::remember_site();
-		update_option( self::JOINED, isset( $body['chat']['name'] ) ? (string) $body['chat']['name'] : '1', false );
+		$chat = Beepo_Settings::clean_text( $body['chat']['name'] ?? '' );
+		update_option( self::JOINED, '' !== $chat ? $chat : '1', false );
 		delete_option( self::ERROR );
 		delete_transient( self::WAIT );
 		delete_transient( 'beepo_me' );

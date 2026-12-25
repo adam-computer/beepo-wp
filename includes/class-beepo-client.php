@@ -78,7 +78,8 @@ class Beepo_Client {
 		$error = '';
 		if ( $code >= 400 ) {
 			$body  = json_decode( (string) wp_remote_retrieve_body( $response ), true );
-			$error = is_array( $body ) && isset( $body['error'] ) ? (string) $body['error'] : (string) wp_remote_retrieve_response_message( $response );
+			$error = is_array( $body ) && isset( $body['error'] ) ? $body['error'] : wp_remote_retrieve_response_message( $response );
+			$error = Beepo_Settings::clean_text( $error );
 		}
 
 		return array(
@@ -113,9 +114,17 @@ class Beepo_Client {
 			Beepo_Enroll::token_gone();
 		}
 		if ( 200 !== $code || ! is_array( $body ) ) {
-			$message = is_array( $body ) && isset( $body['error'] ) ? (string) $body['error'] : sprintf( 'HTTP %d', $code );
+			$message = is_array( $body ) && isset( $body['error'] ) ? Beepo_Settings::clean_text( $body['error'] ) : sprintf( 'HTTP %d', $code );
 			return new WP_Error( 'beepo_me', $message );
 		}
-		return $body;
+		// Only what the settings page shows: it is cached.
+		$me = array();
+		if ( isset( $body['chat']['name'] ) ) {
+			$me['chat'] = array(
+				'id'   => Beepo_Settings::clean_text( $body['chat']['id'] ?? '' ),
+				'name' => Beepo_Settings::clean_text( $body['chat']['name'] ),
+			);
+		}
+		return $me;
 	}
 }
